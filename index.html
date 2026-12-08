@@ -3,8 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#1F2937">
 <title>Recebimento Fresh</title>
 <meta name="description" content="Aplicativo móvel para operadores de recebimento fresh com fila offline dupla, NFC + QR e captura de fotos." />
+<link rel="manifest" href="./manifest.json">
 <style>
   :root {
     color-scheme: light;
@@ -200,7 +202,6 @@
 
   input.campo::placeholder, .bipe input::placeholder { color: #9CA3AF; font-weight: 500; }
 
-  /* Faixa informativa compacta e verde (não parece botão) */
   .status-info {
     background: #DCFCE7;
     color: #064E3B;
@@ -457,16 +458,24 @@ const JANELA_LEITURA_REPETIDA_MS = 3000;
 const JANELA_TOQUE_DUPLO_MS = 1200;
 const ESCUDO_POS_DESFAZER_MS = 900;
 const AUTO_CANCELAR_DESFAZER_MS = 6000;
+const LIMITE_HISTORICO_LOCAL = 1500;
 
 const LEGACY_QUEUE_KEY = 'fresh_recebimento_fila_v2';
-const STATE_STORAGE_KEY = 'fresh_estado_v4';
+const STATE_STORAGE_KEY = 'fresh_estado_v5';
 const SIM_SESSION_KEY = 'fresh_diag_simular_bipe';
 
 const DB_NAME = 'fresh_recebimento_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_EVENTOS = 'fila_eventos';
 const STORE_FOTOS = 'fila_fotos';
 const STORE_ERROS = 'fila_erros';
+const STORE_HISTORICO = 'historico_eventos';
+
+const COLUNAS_CONTRATO_CSV = [
+  'event_id', 'ts_aparelho', 'recebido_em', 'pedido', 'doca', 'categoria',
+  'atividade', 'cracha', 'cracha_apoio', 'n_pessoas', 'detalhe',
+  'fonte', 'aparelho_id', 'offline', 'ref_event_id'
+];
 
 const PERFIS_FOTO = {
   'foto-avaria':  { max: 1600, q: 0.85, rotulo: 'Alta nitidez (Compras)' },
@@ -512,9 +521,11 @@ let ultimoErroFoto = '';
 let qtdPendentesFoto = 0;
 
 let qtdErrosPermanentes = 0;
+let qtdHistoricoTotal = 0;
 let ultimoSyncInfo = '';
 let erroArmazenamento = false;
 let travaRuntimeMsg = '';
+let swStatus = 'iniciando'; // 'iniciando' | 'instalando' | 'pronto' | 'indisponivel'
 let suprimirPushHistory = false;
 
 let nfcAbort = null;
@@ -542,6 +553,36 @@ function alternarModoSimular() {
     const novo = modoSimularAtivo() ? '0' : '1';
     sessionStorage.setItem(SIM_SESSION_KEY, novo);
   } catch (err) {}
+}
+
+// ==================== SERVICE WORKER (CACHE OFFLINE) ====================
+async function registrarServiceWorker() {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+    swStatus = 'indisponivel';
+    atualizarIndicadorSync();
+    return;
+  }
+  if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+    swStatus = 'indisponivel';
+    atualizarIndicadorSync();
+    return;
+  }
+  try {
+    swStatus = 'instalando';
+    atualizarIndicadorSync();
+    const reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+    if (reg.active) {
+      swStatus = 'pronto';
+      atualizarIndicadorSync();
+    }
+    await navigator.serviceWorker.ready;
+    swStatus = 'pronto';
+    atualizarIndicadorSync();
+    if (S.tela === 'sincronizacao' || S.tela === 'menu') render();
+  } catch (err) {
+    swStatus = 'indisponivel';
+    atualizarIndicadorSync();
+  }
 }
 
 // ==================== TRAVA VISUAL DE CONFIGURAÇÃO ====================
@@ -600,7 +641,7 @@ function atualizarBannerTrava() {
   if (slot) slot.innerHTML = htmlTravaVisual();
 }
 
-// ==================== UTILITÁRIOS DE DATA E ID ====================
+// ==================== UTILITÁRIOS DE DATA, ID E CSV ====================
 function isoLocal(msOuDate) {
   const d = (msOuDate instanceof Date) ? msOuDate : new Date(msOuDate !== undefined ? msOuDate : Date.now());
   const off = -d.getTimezoneOffset();
@@ -609,6 +650,12 @@ function isoLocal(msOuDate) {
   const p2 = n => String(n).padStart(2, '0');
   const p3 = n => String(n).padStart(3, '0');
   return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}.${p3(d.getMilliseconds())}${sinal}${p2(Math.floor(abs / 60))}:${p2(abs % 60)}`;
+}
+
+function carimboArquivo(ms) {
+  const d = new Date(ms || Date.now());
+  const p2 = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
 }
 
 function gerarEventId() {
@@ -620,9 +667,7 @@ function gerarEventId() {
 }
 
 function gerarNomeArquivoFoto(pedido, seqFiltroOuViagem, tipoFoto, tsMs, eventId) {
-  const d = new Date(tsMs || Date.now());
-  const p2 = n => String(n).padStart(2, '0');
-  const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
+  const stamp = carimboArquivo(tsMs);
   const pedLimpo = String(pedido || 'SEMPEDIDO').replace(/[^a-zA-Z0-9-]/g, '').slice(0, 24) || 'SEMPEDIDO';
   const seqLimpa = Math.max(1, Number(seqFiltroOuViagem) || 1);
   const tipoLimpo = String(tipoFoto || 'FOTO').replace(/[^A-Z0-9]/g, '');
@@ -638,6 +683,57 @@ function limparValorKv(v) {
     .replace(/\s+/g, '_');
 }
 
+function protegeAntiFormula(valor) {
+  if (valor === null || valor === undefined) return '';
+  if (typeof valor === 'boolean') return valor ? 'TRUE' : 'FALSE';
+  const s = String(valor);
+  return /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
+}
+
+function celulaCsv(valor) {
+  const seguro = protegeAntiFormula(valor);
+  if (/[",\r\n;]/.test(seguro)) {
+    return '"' + seguro.replace(/"/g, '""') + '"';
+  }
+  return seguro;
+}
+
+function montarCsv15Colunas(listaEventos) {
+  const linhas = [COLUNAS_CONTRATO_CSV.join(',')];
+  for (const ev of listaEventos) {
+    const linha = [
+      celulaCsv(ev.event_id || ''),
+      celulaCsv(ev.ts_aparelho || ''),
+      '', // recebido_em vazio na exportação local (preenchido apenas pelo servidor)
+      celulaCsv(ev.pedido || ''),
+      celulaCsv(ev.doca || ''),
+      celulaCsv(ev.categoria || ''),
+      celulaCsv(ev.atividade || ''),
+      celulaCsv(ev.cracha || ''),
+      celulaCsv(ev.cracha_apoio || ''),
+      celulaCsv(ev.n_pessoas || ''),
+      celulaCsv(ev.detalhe || ''),
+      celulaCsv(ev.fonte || ''),
+      celulaCsv(ev.aparelho_id || ''),
+      ev.offline === true ? 'TRUE' : 'FALSE',
+      celulaCsv(ev.ref_event_id || '')
+    ];
+    linhas.push(linha.join(','));
+  }
+  return linhas.join('\r\n');
+}
+
+function baixarBlob(blob, nomeArquivo) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = nomeArquivo;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
 function obterAparelhoId() {
   try {
     let apId = localStorage.getItem('fresh_aparelho_id') || '';
@@ -651,7 +747,7 @@ function obterAparelhoId() {
   }
 }
 
-// ==================== BANCO OFFLINE (INDEXEDDB) ====================
+// ==================== BANCO OFFLINE (INDEXEDDB v2) ====================
 function abrirBanco() {
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve, reject) => {
@@ -671,8 +767,22 @@ function abrirBanco() {
       if (!db.objectStoreNames.contains(STORE_ERROS)) {
         db.createObjectStore(STORE_ERROS, { keyPath: 'event_id' });
       }
+      if (!db.objectStoreNames.contains(STORE_HISTORICO)) {
+        db.createObjectStore(STORE_HISTORICO, { keyPath: 'event_id' });
+      }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onblocked = () => {
+      dbPromise = null;
+      reject(new Error('Banco aguardando fechamento de outra aba'));
+    };
     req.onerror = () => {
       dbPromise = null;
       reject(req.error || new Error('Falha ao abrir IndexedDB'));
@@ -694,6 +804,16 @@ async function idbPut(storeName, item) {
       erroArmazenamento = true;
       reject(tx.error);
     };
+  });
+}
+
+async function idbGet(storeName, key) {
+  const db = await abrirBanco();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readonly');
+    const req = tx.objectStore(storeName).get(key);
+    req.onsuccess = () => resolve(req.result || null);
+    req.onerror = () => reject(req.error);
   });
 }
 
@@ -731,16 +851,46 @@ async function idbCount(storeName) {
   });
 }
 
+async function salvarEspelhoHistorico(evento) {
+  try {
+    const copiaSemToken = { ...evento, status_envio: 'pendente' };
+    delete copiaSemToken.token;
+    await idbPut(STORE_HISTORICO, copiaSemToken);
+
+    const total = await idbCount(STORE_HISTORICO);
+    if (total > LIMITE_HISTORICO_LOCAL) {
+      const todos = await idbGetAllOrdenado(STORE_HISTORICO);
+      const excesso = todos.slice(0, total - LIMITE_HISTORICO_LOCAL + 200);
+      for (const ant of excesso) {
+        await idbDelete(STORE_HISTORICO, ant.event_id);
+      }
+    }
+  } catch (err) {}
+}
+
+async function marcarEspelhoEnviado(eventId) {
+  try {
+    const reg = await idbGet(STORE_HISTORICO, eventId);
+    if (reg) {
+      reg.status_envio = 'enviado';
+      reg.enviado_em = isoLocal();
+      await idbPut(STORE_HISTORICO, reg);
+    }
+  } catch (err) {}
+}
+
 async function atualizarContadoresFila() {
   try {
-    const [cEv, cFoto, cErr] = await Promise.all([
+    const [cEv, cFoto, cErr, cHist] = await Promise.all([
       idbCount(STORE_EVENTOS),
       idbCount(STORE_FOTOS),
-      idbCount(STORE_ERROS)
+      idbCount(STORE_ERROS),
+      idbCount(STORE_HISTORICO)
     ]);
     qtdPendentesEv = cEv;
     qtdPendentesFoto = cFoto;
     qtdErrosPermanentes = cErr;
+    qtdHistoricoTotal = cHist;
   } catch (err) {}
   atualizarIndicadorSync();
 }
@@ -755,13 +905,291 @@ async function migrarFilaLegadaLocalStorage() {
         if (!item || !item.event_id) continue;
         const ehFoto = typeof item.detalhe === 'string' && item.detalhe.startsWith('data:image/');
         ordemCriacao++;
-        await idbPut(ehFoto ? STORE_FOTOS : STORE_EVENTOS, { ...item, _ordem: Date.now() * 1000 + (ordemCriacao % 1000) });
+        const comOrdem = { ...item, _ordem: Date.now() * 1000 + (ordemCriacao % 1000) };
+        await idbPut(ehFoto ? STORE_FOTOS : STORE_EVENTOS, comOrdem);
+        if (!ehFoto) await salvarEspelhoHistorico(comOrdem);
       }
     }
     localStorage.removeItem(LEGACY_QUEUE_KEY);
   } catch (err) {}
 }
 
+// ==================== EXPORTAÇÃO CSV / JSON / FOTOS ====================
+async function coletarEventosLocais(apenasPendentes) {
+  const pendentes = await idbGetAllOrdenado(STORE_EVENTOS);
+  if (apenasPendentes) {
+    return pendentes.map(ev => {
+      const limpo = { ...ev };
+      delete limpo.token;
+      return limpo;
+    });
+  }
+  const historico = await idbGetAllOrdenado(STORE_HISTORICO);
+  const mapa = new Map();
+  for (const h of historico) {
+    const limpo = { ...h };
+    delete limpo.token;
+    mapa.set(limpo.event_id, limpo);
+  }
+  for (const p of pendentes) {
+    const limpo = { ...p, status_envio: 'pendente' };
+    delete limpo.token;
+    mapa.set(limpo.event_id, limpo);
+  }
+  return [...mapa.values()].sort((a, b) => (a._ordem || 0) - (b._ordem || 0));
+}
+
+async function exportarCsvLocal(apenasPendentes) {
+  try {
+    const lista = await coletarEventosLocais(apenasPendentes);
+    if (lista.length === 0) {
+      S.aviso = apenasPendentes
+        ? 'Não há pulsos pendentes na fila para exportar.'
+        : 'Nenhum pulso gravado neste aparelho ainda.';
+      S.syncFeedback = '';
+      render();
+      return;
+    }
+    const csv = montarCsv15Colunas(lista);
+    const tipoNome = apenasPendentes ? 'pendentes' : 'completo';
+    const nome = `fresh_${obterAparelhoId()}_${tipoNome}_${carimboArquivo()}.csv`;
+    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
+    baixarBlob(blob, nome);
+    S.aviso = '';
+    S.syncFeedback = `✓ CSV gerado com ${lista.length} pulso(s): ${nome}`;
+    render();
+  } catch (err) {
+    S.aviso = 'Falha ao gerar arquivo CSV.';
+    render();
+  }
+}
+
+async function copiarJsonBackup() {
+  try {
+    const lista = await coletarEventosLocais(false);
+    if (lista.length === 0) {
+      S.aviso = 'Nenhum pulso gravado neste aparelho ainda.';
+      S.syncFeedback = '';
+      render();
+      return;
+    }
+    const limpos = lista.map(ev => {
+      const c = { ...ev };
+      delete c._ordem;
+      delete c.token;
+      return c;
+    });
+    const texto = JSON.stringify(limpos, null, 2);
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(texto);
+      S.aviso = '';
+      S.syncFeedback = `✓ JSON com ${limpos.length} pulso(s) copiado para a área de transferência!`;
+    } else {
+      const blob = new Blob([texto], { type: 'application/json;charset=utf-8' });
+      const nome = `fresh_${obterAparelhoId()}_backup_${carimboArquivo()}.json`;
+      baixarBlob(blob, nome);
+      S.aviso = '';
+      S.syncFeedback = `✓ Arquivo JSON baixado (${limpos.length} pulsos).`;
+    }
+    render();
+  } catch (err) {
+    S.aviso = 'Não foi possível copiar o JSON. Use o botão Exportar CSV.';
+    render();
+  }
+}
+
+async function baixarFotosPendentesLocal() {
+  try {
+    const fotos = await idbGetAllOrdenado(STORE_FOTOS);
+    if (fotos.length === 0) {
+      S.aviso = 'Não há fotos pendentes na fila.';
+      render();
+      return;
+    }
+    let baixadas = 0;
+    fotos.forEach((f, idx) => {
+      setTimeout(() => {
+        try {
+          const b64 = f.base64 || (typeof f.detalhe === 'string' && f.detalhe.includes(',') ? f.detalhe.split(',')[1] : '');
+          if (!b64) return;
+          const bin = atob(b64);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          const blob = new Blob([bytes], { type: 'image/jpeg' });
+          const nome = f.arquivo || `foto_pendente_${idx + 1}.jpg`;
+          baixarBlob(blob, nome);
+        } catch (err) {}
+      }, idx * 280);
+      baixadas++;
+    });
+    S.aviso = '';
+    S.syncFeedback = `✓ Salvando ${baixadas} foto(s) na pasta Downloads do aparelho (elas continuam na fila de envio).`;
+    render();
+  } catch (err) {
+    S.aviso = 'Erro ao salvar fotos pendentes localmente.';
+    render();
+  }
+}
+
+async function reenviarErrosRecusados() {
+  try {
+    const erros = await idbGetAllOrdenado(STORE_ERROS);
+    if (erros.length === 0) return;
+    let reenviados = 0;
+    for (const item of erros) {
+      if (item.tipo === 'foto' && item.base64 === '[REMOVIDO]') {
+        await idbDelete(STORE_ERROS, item.event_id);
+        continue;
+      }
+      const copia = { ...item };
+      delete copia.erro_servidor;
+      delete copia.movido_em;
+      await idbPut(item.tipo === 'foto' ? STORE_FOTOS : STORE_EVENTOS, copia);
+      await idbDelete(STORE_ERROS, item.event_id);
+      reenviados++;
+    }
+    await atualizarContadoresFila();
+    falhasEv = 0;
+    falhasFoto = 0;
+    agendarSyncEventos(0);
+    agendarSyncFotos(400);
+    S.aviso = '';
+    S.syncFeedback = `✓ ${reenviados} item(ns) devolvido(s) para a fila de envio.`;
+    render();
+  } catch (err) {
+    S.aviso = 'Falha ao reprocessar itens recusados.';
+    render();
+  }
+}
+
+// ==================== GERADOR DE CSV SIMULADO (ISOLADO) ====================
+function baixarCsvSimulado(qtdPedidos = 15) {
+  let seed = 20261208;
+  const rnd = () => {
+    seed |= 0;
+    seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const entre = (min, max) => Math.round(min + rnd() * (max - min));
+
+  const ops = ['TESTE01', 'TESTE02', 'TESTE03', 'TESTE04'];
+  const docas = ['D1', 'D2', 'D3'];
+  const cats = [
+    { nome: 'Congelado', ponto: 'CF' },
+    { nome: 'Carne', ponto: 'CR' },
+    { nome: 'Iogurte', ponto: 'CR' },
+    { nome: 'Frutas e legumes', ponto: 'FLV' }
+  ];
+
+  const eventosSim = [];
+  let relogioMs = Date.now() - (2 * 24 * 3600 * 1000);
+  relogioMs -= (relogioMs % 3600000);
+
+  const addSim = (atv, ped, doca, cat, op, apoios, nPess, det, fonte, tsMs, ref = '') => {
+    const id = `sim-${eventosSim.length + 1001}-${Math.floor(rnd() * 899999 + 100000)}`;
+    eventosSim.push({
+      event_id: id,
+      ts_aparelho: isoLocal(tsMs),
+      pedido: ped,
+      doca: doca,
+      categoria: cat,
+      atividade: atv,
+      cracha: op,
+      cracha_apoio: apoios,
+      n_pessoas: String(nPess),
+      detalhe: det,
+      fonte: fonte,
+      aparelho_id: 'SIM',
+      offline: rnd() < 0.18,
+      ref_event_id: ref
+    });
+    return id;
+  };
+
+  for (let i = 0; i < qtdPedidos; i++) {
+    const op = ops[i % ops.length];
+    const doca = docas[Math.floor(rnd() * docas.length)];
+    const catObj = cats[Math.floor(rnd() * cats.length)];
+    const nPess = rnd() < 0.25 ? 1 : (rnd() < 0.7 ? 2 : 3);
+    const listaApoios = [];
+    for (let k = 1; k < nPess; k++) {
+      listaApoios.push(ops[(i + k) % ops.length]);
+    }
+    const apoiosStr = listaApoios.join(', ');
+    const pedNum = String(91000 + i + 1);
+
+    if (i % 5 === 0) {
+      addSim('SESSAO_INICIO', '', '', '', op, '', 1, `operador=${op}`, 'simulado:toque', relogioMs);
+      relogioMs += entre(15, 45) * 1000;
+    }
+
+    const inicioPedidoMs = relogioMs;
+    const fonteDoca = rnd() < 0.88 ? 'simulado:nfc' : 'simulado:manual';
+    addSim('DOCA_INICIO', pedNum, doca, catObj.nome, op, apoiosStr, nPess, `doca=${doca};equipe=${nPess}`, fonteDoca, relogioMs);
+
+    // Pré-filtro
+    relogioMs += entre(8, 25) * 1000;
+    const idFiltroIni = addSim('FILTRO_INICIO', pedNum, doca, catObj.nome, op, apoiosStr, nPess, `doca=${doca};seq=1`, 'simulado:toque', relogioMs);
+    const durFiltroS = entre(75, 340);
+    relogioMs += durFiltroS * 1000;
+    const idFiltroFim = addSim('FILTRO_FIM', pedNum, doca, catObj.nome, op, apoiosStr, nPess, `doca=${doca};seq=1;duracao_s=${durFiltroS}`, 'simulado:toque', relogioMs, idFiltroIni);
+
+    // Fotos do pré-filtro
+    const durFotoProdS = entre(8, 19);
+    relogioMs += durFotoProdS * 1000;
+    addSim('FOTO_PRODUTO_OK', pedNum, doca, catObj.nome, op, apoiosStr, nPess, `tipo=PRODUTO;seq=1;kb=${entre(95, 165)};duracao_s=${durFotoProdS};arquivo=SIM_${pedNum}_PRODUTO.jpg`, 'simulado:camera', relogioMs, idFiltroFim);
+
+    if (rnd() < 0.25) {
+      const durFotoAvS = entre(10, 24);
+      relogioMs += durFotoAvS * 1000;
+      addSim('FOTO_AVARIA', pedNum, doca, catObj.nome, op, apoiosStr, nPess, `tipo=AVARIA;seq=1;kb=${entre(210, 340)};duracao_s=${durFotoAvS};arquivo=SIM_${pedNum}_AVARIA.jpg`, 'simulado:camera', relogioMs, idFiltroFim);
+    } else {
+      relogioMs += entre(3, 7) * 1000;
+      addSim('SEM_AVARIA', pedNum, doca, catObj.nome, op, apoiosStr, nPess, 'avaria=nao;seq=1', 'simulado:toque', relogioMs, idFiltroFim);
+    }
+
+    // 1 a 3 viagens de pallet até a câmara
+    const qtdViagens = entre(1, 3);
+    for (let v = 1; v <= qtdViagens; v++) {
+      const idaS = entre(35, 115);
+      relogioMs += idaS * 1000;
+      const pontoDestino = rnd() < 0.94 ? catObj.ponto : 'CR';
+      const fonteCam = rnd() < 0.9 ? 'simulado:nfc' : 'simulado:bipe';
+
+      const idChegada = addSim('CAMARA_CHEGADA', pedNum, doca, catObj.nome, op, apoiosStr, nPess, `ponto=${pontoDestino};viagem=${v};ida_s=${idaS}`, fonteCam, relogioMs);
+      addSim('LOCAL_CONFIRMADO', pedNum, doca, catObj.nome, op, apoiosStr, nPess, `tipo=ENTREGA;lido=${pontoDestino};esperado=${pontoDestino};divergente=nao`, fonteCam, relogioMs, idChegada);
+
+      const durFotoCamS = entre(7, 16);
+      relogioMs += durFotoCamS * 1000;
+      addSim('FOTO_CAMARA', pedNum, doca, catObj.nome, op, apoiosStr, nPess, `tipo=CAMARA;seq=${v};kb=${entre(34, 65)};duracao_s=${durFotoCamS};ponto=${pontoDestino};viagem=${v};arquivo=SIM_${pedNum}_CAMARA_${v}.jpg`, 'simulado:camera', relogioMs, idChegada);
+
+      const esperaCamaraS = entre(4, 15);
+      relogioMs += esperaCamaraS * 1000;
+      const camaraTotalS = durFotoCamS + esperaCamaraS;
+      const idVolta = addSim('VOLTA_DOCA', pedNum, doca, catObj.nome, op, apoiosStr, nPess, `de=${pontoDestino};para=${doca};viagem=${v};camara_s=${camaraTotalS}`, 'simulado:toque', relogioMs);
+
+      const retornoS = entre(28, 85);
+      relogioMs += retornoS * 1000;
+      addSim('LOCAL_CONFIRMADO', pedNum, doca, catObj.nome, op, apoiosStr, nPess, `tipo=DOCA;lido=${doca};esperado=${doca};divergente=nao;retorno_s=${retornoS}`, 'simulado:nfc', relogioMs, idVolta);
+    }
+
+    relogioMs += entre(8, 25) * 1000;
+    const durTotalS = Math.round((relogioMs - inicioPedidoMs) / 1000);
+    addSim('PEDIDO_ENTREGUE', pedNum, doca, catObj.nome, op, apoiosStr, nPess, `doca=${doca};viagens=${qtdViagens};filtros=1;duracao_s=${durTotalS}`, 'simulado:toque', relogioMs);
+
+    relogioMs += entre(180, 900) * 1000;
+  }
+
+  const csv = montarCsv15Colunas(eventosSim);
+  const nome = `simulacao_fresh_${qtdPedidos}_pedidos.csv`;
+  baixarBlob(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }), nome);
+  S.diagFeedback = `✓ Simulação isolada baixada (${qtdPedidos} pedidos / ${eventosSim.length} pulsos). Nenhum dado real foi alterado.`;
+  render();
+}
+
+// ==================== COMPRESSÃO E CRIAÇÃO DE PULSOS ====================
 function comprimirImagem(arquivoImagem, maxLarguraAltura, qualidade) {
   return new Promise((resolve, reject) => {
     const leitor = new FileReader();
@@ -849,7 +1277,10 @@ function enfileirarEvento(atividade, detalhe, fonte = 'toque', ref_event_id = ''
   salvarEstadoLocal();
   atualizarIndicadorSync();
 
-  idbPut(STORE_EVENTOS, evento)
+  Promise.all([
+    idbPut(STORE_EVENTOS, evento),
+    salvarEspelhoHistorico(evento)
+  ])
     .then(() => {
       atualizarContadoresFila();
       agendarSyncEventos(0);
@@ -929,7 +1360,8 @@ function enfileirarFotoSeparada(atividade, tipoFoto, seqNum, refEventId, tsCaptu
 
   Promise.all([
     idbPut(STORE_EVENTOS, pulso),
-    idbPut(STORE_FOTOS, pacoteFoto)
+    idbPut(STORE_FOTOS, pacoteFoto),
+    salvarEspelhoHistorico(pulso)
   ])
     .then(() => {
       atualizarContadoresFila();
@@ -1088,6 +1520,7 @@ async function executarSincronizacaoEventos() {
       try {
         const resp = await postarPayload(atual, FETCH_TIMEOUT_EV_MS);
         await idbDelete(STORE_EVENTOS, atual.event_id);
+        await marcarEspelhoEnviado(atual.event_id);
         if (resp && resp.aba && resp.linha) {
           ultimoSyncInfo = `${resp.aba} #${resp.linha}`;
         }
@@ -1095,7 +1528,9 @@ async function executarSincronizacaoEventos() {
         ultimoErroEv = '';
       } catch (errEnvio) {
         if (errEnvio && errEnvio.permanente) {
-          await idbPut(STORE_ERROS, { ...atual, erro_servidor: errEnvio.codigo, movido_em: isoLocal() });
+          const semToken = { ...atual, erro_servidor: errEnvio.codigo, movido_em: isoLocal() };
+          delete semToken.token;
+          await idbPut(STORE_ERROS, semToken);
           await idbDelete(STORE_EVENTOS, atual.event_id);
         } else {
           throw errEnvio;
@@ -1192,13 +1627,15 @@ async function executarSincronizacaoFotos() {
         ultimoErroFoto = '';
       } catch (errFoto) {
         if (errFoto && errFoto.permanente) {
-          await idbPut(STORE_ERROS, {
+          const semBase64 = {
             ...atual,
             base64: '[REMOVIDO]',
             detalhe: '[FOTO_RECUSADA]',
             erro_servidor: errFoto.codigo,
             movido_em: isoLocal()
-          });
+          };
+          delete semBase64.token;
+          await idbPut(STORE_ERROS, semBase64);
           await idbDelete(STORE_FOTOS, atual.event_id);
         } else {
           throw errFoto;
@@ -1237,7 +1674,7 @@ function sincronizarFotos() {
   }
 }
 
-function htmlPillCabeçalho() {
+function htmlPillCabecalho() {
   const semRede = typeof navigator !== 'undefined' && navigator.onLine === false;
   if (S.tela === 'entrar' || S.tela === 'bipe' || S.tela === 'digitar' || S.tela === 'confirmado') {
     return `<div class="pill-offline"><span class="dot"></span>${semRede ? 'Sem rede' : 'Fila offline ativa'}</div>`;
@@ -1254,6 +1691,7 @@ function htmlIndicadorSync() {
   const total = qtdPendentesEv + qtdPendentesFoto;
   const tagErros = qtdErrosPermanentes > 0 ? ` · ${qtdErrosPermanentes} recusado(s)` : '';
   const tagDestino = ultimoSyncInfo ? ` (${esc(ultimoSyncInfo)})` : '';
+  const tagSw = swStatus === 'pronto' ? ' · Offline pronto' : '';
 
   if (probs.length > 0) {
     return `<span class="sync-err">● Trava de config ativa (${total} guardado(s) offline)</span>`;
@@ -1261,8 +1699,8 @@ function htmlIndicadorSync() {
 
   if (total === 0) {
     return (typeof navigator !== 'undefined' && navigator.onLine === false)
-      ? `<span class="sync-warn">● Offline (0 na fila)${tagErros}</span>`
-      : `<span class="sync-ok">● Sincronizado${tagDestino}${tagErros}</span>`;
+      ? `<span class="sync-warn">● Offline (0 na fila)${tagSw}${tagErros}</span>`
+      : `<span class="sync-ok">● Sincronizado${tagDestino}${tagSw}${tagErros}</span>`;
   }
 
   const partes = [];
@@ -1282,7 +1720,7 @@ function atualizarIndicadorSync() {
   const el = $app.querySelector('[data-sync-status]');
   if (el) el.innerHTML = htmlIndicadorSync();
   const pillSlot = $app.querySelector('[data-pill-slot]');
-  if (pillSlot) pillSlot.innerHTML = htmlPillCabeçalho();
+  if (pillSlot) pillSlot.innerHTML = htmlPillCabecalho();
 }
 
 // ==================== LEITURA E GRAVAÇÃO WEB NFC ====================
@@ -1511,6 +1949,8 @@ function estadoPadrao() {
     toast: null,
     confirmaDesfazer: false,
     aviso: '',
+    syncFeedback: '',
+    diagFeedback: '',
     camaraLida: null,
     camaraBipeTs: null,
     camaraFonte: 'bipe',
@@ -1536,6 +1976,8 @@ function salvarEstadoLocal() {
       fotoCapturaTs: 0,
       confirmaDesfazer: false,
       aviso: '',
+      syncFeedback: '',
+      diagFeedback: '',
       nfcGravandoCodigo: '',
       nfcTesteResultado: ''
     };
@@ -1545,7 +1987,9 @@ function salvarEstadoLocal() {
 
 function restaurarEstadoLocal() {
   try {
-    const raw = localStorage.getItem(STATE_STORAGE_KEY) || localStorage.getItem('fresh_estado_v3');
+    const raw = localStorage.getItem(STATE_STORAGE_KEY)
+      || localStorage.getItem('fresh_estado_v4')
+      || localStorage.getItem('fresh_estado_v3');
     if (!raw) return;
     const salvo = JSON.parse(raw);
     if (!salvo || typeof salvo !== 'object') return;
@@ -1556,6 +2000,8 @@ function restaurarEstadoLocal() {
       fotoCapturaTs: 0,
       confirmaDesfazer: false,
       aviso: '',
+      syncFeedback: '',
+      diagFeedback: '',
       nfcGravandoCodigo: '',
       nfcTesteResultado: ''
     });
@@ -1564,7 +2010,7 @@ function restaurarEstadoLocal() {
       S.tela = 'entrar';
       return;
     }
-    if (S.tela === 'confirmado' || S.tela === 'nfc-tags' || S.tela === 'diagnostico') {
+    if (['confirmado', 'nfc-tags', 'diagnostico', 'sincronizacao'].includes(S.tela)) {
       S.tela = S.ativo ? 'pedido' : 'inicio';
     }
     if ((S.tela === 'bipe' || S.tela === 'digitar') && !S.bipeAlvo) {
@@ -1644,6 +2090,8 @@ function gravar(atividade, detalhe, rotulo, fonte = 'toque', tsCustomMs = null, 
     fotoPreviewKb: 0,
     fotoPreviewMeta: '',
     fotoCapturaTs: 0,
+    syncFeedback: '',
+    diagFeedback: '',
     nfcGravandoCodigo: '',
     nfcTesteResultado: ''
   });
@@ -1673,6 +2121,8 @@ function desfazer() {
     confirmaDesfazer: false,
     toast: null,
     aviso: '',
+    syncFeedback: '',
+    diagFeedback: '',
     fotoPreviewBase64: null,
     fotoPreviewKb: 0,
     fotoPreviewMeta: '',
@@ -1698,6 +2148,8 @@ function ir(tela) {
   S.fotoPreviewKb = 0;
   S.fotoPreviewMeta = '';
   S.fotoCapturaTs = 0;
+  if (tela !== 'sincronizacao') S.syncFeedback = '';
+  if (tela !== 'diagnostico') S.diagFeedback = '';
   if (tela !== 'nfc-tags') {
     S.nfcGravandoCodigo = '';
     S.nfcTesteResultado = '';
@@ -1730,6 +2182,8 @@ window.addEventListener('popstate', () => {
       render();
     } else if (S.tela === 'diagnostico') {
       ir(S.diagVoltarPara || (S.ativo ? 'pedido' : 'inicio'));
+    } else if (S.tela === 'sincronizacao') {
+      ir('menu');
     } else if (S.tela === 'nfc-tags') {
       pararNfc();
       ir('menu');
@@ -1765,7 +2219,7 @@ window.addEventListener('popstate', () => {
 });
 
 function cabecalho() {
-  const pillHtml = `<span data-pill-slot>${htmlPillCabeçalho()}</span>`;
+  const pillHtml = `<span data-pill-slot>${htmlPillCabecalho()}</span>`;
   if (S.tela === 'bipe' || S.tela === 'digitar' || S.tela === 'confirmado') {
     return `<header><div class="ctx" data-act="toque-titulo">Recebimento Fresh</div>${pillHtml}</header>`;
   }
@@ -1883,8 +2337,7 @@ const T = {
       <h1>Código de quem está ajudando</h1>
       ${campos}
       ${S.aviso ? `<div class="aviso">${S.aviso}</div>` : ''}
-    </main>${rodape(`<button class="btn" data-act="apoio">Continuar</button><button class="btn sec" data-act="ir" data-v="equipe">← Voltar</button>`)}`;
-  },
+    </main>${rodape(`<button class="btn" data-act="apoio">Continuar</button><button class="btn sec" data-act="ir" data-v="equipe">← Voltar</button>`)}`,
 
   resumo: () => {
     const p = S.rascunho;
@@ -2069,22 +2522,54 @@ const T = {
       <button class="btn sec" data-act="ir" data-v="pedido">Não, voltar ao pedido</button>
     </main>`,
 
-  menu: () => `<main>
+  menu: () => {
+    const swCurto = swStatus === 'pronto' ? 'Offline pronto ✓' : 'Cache pendente';
+    return `<main>
       <h1>Menu</h1>
       <div class="status-info">
         <div class="status-topo">
           <span>Aparelho ${esc(obterAparelhoId())}</span>
-          <span>NFC: ${TEM_WEB_NFC && CONTEXTO_SEGURO ? 'Ativo' : 'Off'}</span>
+          <span>${esc(swCurto)}</span>
         </div>
         <div class="status-principal">Fila: ${qtdPendentesEv} pulso(s) · ${qtdPendentesFoto} foto(s)</div>
       </div>
       <div class="menu-lista">
-        <button class="btn sec" data-act="forcar-sync">↻ Forçar sincronização agora</button>
+        <button class="btn sec" data-act="abrir-sync">☁ Sincronização e Backup CSV</button>
         <button class="btn sec" data-act="abrir-nfc-tags">📶 Tags NFC (Gravar / Testar)</button>
         <button class="btn sec" data-act="menu-equipe">Mudar equipe</button>
         <button class="btn sec" data-act="trocar-op">Trocar operador</button>
       </div>
-    </main>${voltar(S.voltarPara)}`,
+    </main>${voltar(S.voltarPara)}`;
+  },
+
+  sincronizacao: () => {
+    const swTxt = swStatus === 'pronto'
+      ? 'Offline pronto ✓ (abre sem rede)'
+      : (swStatus === 'instalando' ? 'Salvando app no cache...' : 'Indisponível (requer HTTPS)');
+    const totalGuardado = Math.max(qtdHistoricoTotal, qtdPendentesEv);
+
+    return `<main>
+      <h1>Sincronização e Backup</h1>
+      <div class="status-info">
+        <div class="status-topo">
+          <span>${esc(obterAparelhoId())}</span>
+          <span>${esc(swTxt)}</span>
+        </div>
+        <div class="status-principal">Pendentes: ${qtdPendentesEv} pulso(s) · ${qtdPendentesFoto} foto(s)</div>
+        <div class="status-nota">Memória local: ${totalGuardado} pulso(s) · Recusados: ${qtdErrosPermanentes}</div>
+      </div>
+      ${S.syncFeedback ? `<div class="aviso-ok">${esc(S.syncFeedback)}</div>` : ''}
+      ${S.aviso ? `<div class="aviso">${esc(S.aviso)}</div>` : ''}
+      <div class="menu-lista">
+        <button class="btn" data-act="forcar-sync">↻ Forçar sincronização agora</button>
+        <button class="btn sec" data-act="exportar-csv-todos">⬇ Exportar CSV (todos do aparelho)</button>
+        ${qtdPendentesEv > 0 ? `<button class="btn sec" data-act="exportar-csv-pendentes">⬇ Exportar CSV (só ${qtdPendentesEv} pendentes)</button>` : ''}
+        <button class="btn sec" data-act="copiar-json">📋 Copiar JSON (backup rápido)</button>
+        ${qtdPendentesFoto > 0 ? `<button class="btn sec" data-act="baixar-fotos-pendentes">📷 Salvar ${qtdPendentesFoto} foto(s) pendente(s) (.jpg)</button>` : ''}
+        ${qtdErrosPermanentes > 0 ? `<button class="btn fim" data-act="reenviar-recusados">↺ Reenviar ${qtdErrosPermanentes} item(ns) recusado(s)</button>` : ''}
+      </div>
+    </main>${rodape(`<button class="btn sec" data-act="ir" data-v="menu">← Voltar ao Menu</button>`)}`;
+  },
 
   'nfc-tags': () => {
     const statusHw = !CONTEXTO_SEGURO
@@ -2123,13 +2608,15 @@ const T = {
       <div class="status-info">
         <div class="status-topo">
           <span>${esc(obterAparelhoId())}</span>
-          <span>HTTPS: ${CONTEXTO_SEGURO ? 'Sim' : 'Não'} · NFC: ${TEM_WEB_NFC ? 'Sim' : 'Não'}</span>
+          <span>SW: ${esc(swStatus)} · NFC: ${TEM_WEB_NFC ? 'Sim' : 'Não'}</span>
         </div>
-        <div class="status-principal">${qtdPendentesEv} pulso(s) · ${qtdPendentesFoto} foto(s) · ${qtdErrosPermanentes} erro(s)</div>
+        <div class="status-principal">${qtdPendentesEv} pulso(s) · ${qtdPendentesFoto} foto(s) · ${qtdHistoricoTotal} no histórico</div>
       </div>
+      ${S.diagFeedback ? `<div class="aviso-ok">${esc(S.diagFeedback)}</div>` : ''}
       <button class="btn ${simLigado ? 'fim' : 'sec'}" data-act="toggle-simular">
         ${simLigado ? 'Desligar botão "Simular leitura"' : 'Ligar botão "Simular leitura" (teste)'}
       </button>
+      <button class="btn sec" data-act="simular-csv">🧪 Baixar CSV simulado (15 pedidos)</button>
       <h2>Últimos pulsos deste aparelho</h2>
       <div class="lista-hist">${htmlHist}</div>
     </main>${rodape(`<button class="btn sec" data-act="fechar-diag">← Fechar diagnóstico</button>`)}`;
@@ -2445,6 +2932,29 @@ $app.addEventListener('click', e => {
     case 'menu':
       S.voltarPara = S.tela === 'menu' ? S.voltarPara : (S.ativo ? 'pedido' : 'inicio');
       return ir('menu');
+    case 'abrir-sync':
+      atualizarContadoresFila().then(() => {
+        if (S.tela === 'sincronizacao') render();
+      });
+      return ir('sincronizacao');
+    case 'exportar-csv-todos':
+      exportarCsvLocal(false);
+      return;
+    case 'exportar-csv-pendentes':
+      exportarCsvLocal(true);
+      return;
+    case 'copiar-json':
+      copiarJsonBackup();
+      return;
+    case 'baixar-fotos-pendentes':
+      baixarFotosPendentesLocal();
+      return;
+    case 'reenviar-recusados':
+      reenviarErrosRecusados();
+      return;
+    case 'simular-csv':
+      baixarCsvSimulado(15);
+      return;
     case 'fechar-diag':
       return ir(S.diagVoltarPara || (S.ativo ? 'pedido' : 'inicio'));
     case 'toggle-simular':
@@ -2454,6 +2964,7 @@ $app.addEventListener('click', e => {
       falhasEv = 0;
       falhasFoto = 0;
       travaRuntimeMsg = '';
+      S.syncFeedback = 'Sincronização disparada...';
       atualizarBannerTrava();
       agendarSyncEventos(0);
       agendarSyncFotos(300);
@@ -2817,6 +3328,7 @@ window.onload = async function () {
   restaurarEstadoLocal();
   try { history.replaceState({ tela: S.tela }, ''); } catch (err) {}
   render();
+  registrarServiceWorker();
   if (S.tela === 'bipe') {
     iniciarLeituraNfc(false);
   }
