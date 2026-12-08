@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Recebimento Fresh</title>
-<meta name="description" content="Aplicativo móvel para operadores de recebimento fresh com fila offline dupla, blind scan e captura de fotos." />
+<meta name="description" content="Aplicativo móvel para operadores de recebimento fresh com fila offline dupla, NFC + QR e captura de fotos." />
 <style>
   :root {
     color-scheme: light;
@@ -23,7 +23,7 @@
     --borda: #D1D5DB;
   }
 
-  * { box-sizing: border-box; }
+  html *, html *::before, html *::after { box-sizing: border-box; }
 
   html, body {
     margin: 0;
@@ -95,6 +95,23 @@
     animation: pulse 1.2s ease-in-out infinite;
   }
 
+  .trava-config {
+    background: #991B1B;
+    color: #FFFFFF;
+    border-bottom: 4px solid #FCA5A5;
+    padding: 12px 14px;
+    font-size: 16px;
+    line-height: 1.35;
+    display: grid;
+    gap: 6px;
+  }
+  .trava-config strong {
+    font-size: 17px;
+    letter-spacing: 0.3px;
+    text-transform: uppercase;
+    color: #FEF08A;
+  }
+
   main { flex: 1; padding: 18px 16px; display: flex; flex-direction: column; gap: 16px; }
 
   .passo { color: var(--texto-sec); font-size: 16px; font-weight: 700; margin: 0; text-transform: uppercase; letter-spacing: 0.5px; }
@@ -103,6 +120,7 @@
   .sub { margin: 0; color: var(--texto-sec); font-size: 18px; font-weight: 500; }
 
   .opcoes, .menu-lista { display: grid; gap: 12px; }
+  .grade-tags { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
   button { font: inherit; cursor: pointer; min-height: 66px; touch-action: manipulation; }
   button:focus-visible, input:focus-visible { outline: 4px solid var(--sh-verde); outline-offset: 2px; }
@@ -137,6 +155,7 @@
   .btn.grande { min-height: 104px; font-size: 25px; }
   .btn.sec { background: var(--sh-branco); color: var(--sh-escuro); border: 2px solid var(--borda); min-height: 66px; font-size: 20px; font-weight: 700; }
   .btn.fim { background: var(--sh-escuro); color: var(--sh-branco); }
+  .btn.tag-item { min-height: 64px; font-size: 17px; padding: 8px 10px; }
 
   .grupo-campo { display: grid; gap: 8px; }
   .grupo-campo label { font-size: 19px; font-weight: 700; color: var(--texto); }
@@ -193,15 +212,49 @@
     border: 4px dashed var(--sh-verde);
     border-radius: 16px;
     background: var(--sh-branco);
-    padding: 20px 14px;
+    padding: 18px 14px;
     text-align: center;
     display: grid;
-    gap: 16px;
+    gap: 14px;
   }
-  .bipe .icone { font-size: 52px; line-height: 1; color: var(--sh-verde); }
+  .bipe .icone { font-size: 46px; line-height: 1; color: var(--sh-verde); }
   .bipe input {
-    width: 100%; min-height: 66px; font-size: 22px; font-weight: 700; text-align: center;
+    width: 100%; min-height: 66px; font-size: 21px; font-weight: 700; text-align: center;
     border: 2px solid var(--sh-verde); border-radius: 12px; color: var(--texto);
+  }
+
+  .nfc-badge {
+    border-radius: 12px;
+    padding: 12px;
+    font-size: 17px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+  .nfc-badge.ativo {
+    background: #064E3B;
+    color: #A7F3D0;
+    border: 2px solid #10B981;
+  }
+  .nfc-badge.ativo .dot-nfc {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: #34D399; flex-shrink: 0;
+    animation: pulse 1s ease-in-out infinite;
+  }
+  .nfc-badge.neutro {
+    background: rgba(156, 163, 175, 0.15);
+    color: #9CA3AF;
+    border: 1.5px solid #4B5563;
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .nfc-badge.alerta {
+    background: #78350F;
+    color: #FDE68A;
+    border: 2px solid #F59E0B;
+    font-size: 16px;
   }
 
   .ok { text-align: center; padding: 40px 10px; display: grid; gap: 16px; }
@@ -211,6 +264,16 @@
     background: var(--alerta-vermelho-fundo);
     color: #991B1B;
     border: 2px solid var(--alerta-vermelho);
+    border-radius: 12px;
+    padding: 12px 14px;
+    font-size: 18px;
+    font-weight: 700;
+  }
+
+  .aviso-ok {
+    background: #ECFDF5;
+    color: #065F46;
+    border: 2px solid #10B981;
     border-radius: 12px;
     padding: 12px 14px;
     font-size: 18px;
@@ -289,18 +352,22 @@
 <script>
 'use strict';
 
-/* ========================================================================= */
-/* ==================== 1. CONFIGURAÇÕES IMPORTANTES ======================= */
-/* ========================================================================= */
+// =========================================================================
+// ==================== 1. CONFIGURAÇÕES IMPORTANTES =======================
+// =========================================================================
 
 const ENDPOINT_URL = 'https://script.google.com/macros/s/AKfycbxlze84V1rqjJ67x-xm8rBE6vZGl2IlGCMzJN47kQsi2wMIH-t3jq_vvaw5dFyJr2Z8/exec';
 const TOKEN = '01cc58ae0c5b8241c28d6d2f113ecf1adc2b9f157e89173e3b3a9bb33ebfdbe7';
 
-/* ========================================================================= */
+// =========================================================================
+
+const ENDPOINT_LIMPO = String(ENDPOINT_URL || '').trim();
+const TOKEN_LIMPO = String(TOKEN || '').trim();
 
 const SYNC_INTERVALO_MS = 15000;
 const FETCH_TIMEOUT_EV_MS = 15000;
 const FETCH_TIMEOUT_FOTO_MS = 45000;
+const JANELA_LEITURA_REPETIDA_MS = 3000;
 
 const LEGACY_QUEUE_KEY = 'fresh_recebimento_fila_v2';
 const STATE_STORAGE_KEY = 'fresh_estado_v3';
@@ -318,7 +385,18 @@ const PERFIS_FOTO = {
   'foto-camara':  { max: 800,  q: 0.55, rotulo: 'Leve (Identificação do pallet)' }
 };
 
+const ETIQUETAS_OFICIAIS = [
+  { codigo: 'DOCA:D1', curto: 'Doca 1' },
+  { codigo: 'DOCA:D2', curto: 'Doca 2' },
+  { codigo: 'DOCA:D3', curto: 'Doca 3' },
+  { codigo: 'ENTREGA:CF', curto: 'Câmara Fria' },
+  { codigo: 'ENTREGA:CR', curto: 'Câmara Refrig.' },
+  { codigo: 'ENTREGA:FLV', curto: 'Área FLV' }
+];
+
 const ERROS_PERMANENTES = new Set(['campos', 'atividade', 'aba', 'foto_invalida']);
+const TEM_WEB_NFC = typeof window !== 'undefined' && 'NDEFReader' in window;
+const CONTEXTO_SEGURO = typeof window !== 'undefined' && window.isSecureContext === true;
 
 let seqId = 0;
 let ordemCriacao = 0;
@@ -341,8 +419,83 @@ let qtdPendentesFoto = 0;
 let qtdErrosPermanentes = 0;
 let ultimoSyncInfo = '';
 let erroArmazenamento = false;
+let travaRuntimeMsg = '';
 let suprimirPushHistory = false;
 
+// Estado transitório da antena NFC (não persiste em localStorage)
+let nfcAbort = null;
+let nfcEstado = 'inativo'; // 'inativo' | 'lendo' | 'aguardando_toque' | 'gravando' | 'erro' | 'indisponivel'
+let nfcMensagem = '';
+let ultimaLeituraChave = '';
+let ultimaLeituraMs = 0;
+
+// ==================== TRAVA VISUAL DE CONFIGURAÇÃO ====================
+function diagnosticarConfig() {
+  const problemas = [];
+  const urlPareceToken = /^[a-f0-9]{32,}$/i.test(ENDPOINT_LIMPO) || ENDPOINT_LIMPO.toLowerCase() === 'token';
+  const tokenPareceUrl = /^https?:\/\//i.test(TOKEN_LIMPO);
+
+  if (tokenPareceUrl || (urlPareceToken && !/^https?:\/\//i.test(ENDPOINT_LIMPO))) {
+    problemas.push('ENDPOINT_URL e TOKEN estão INVERTIDOS no topo do index.html. Coloque a URL https://script.google.com/.../exec em ENDPOINT_URL e a chave secreta em TOKEN.');
+    return problemas;
+  }
+
+  if (!ENDPOINT_LIMPO || ENDPOINT_LIMPO.includes('COLE_AQUI')) {
+    problemas.push('ENDPOINT_URL não preenchida no topo do index.html.');
+  } else if (!ENDPOINT_LIMPO.startsWith('https://script.google.com/macros/s/')) {
+    problemas.push('ENDPOINT_URL inválida: deve começar com https://script.google.com/macros/s/');
+  } else if (/\/(dev|edit)(\?.*)?$/i.test(ENDPOINT_LIMPO)) {
+    problemas.push('ENDPOINT_URL termina em /dev ou /edit. Use o link público terminado em /exec.');
+  } else if (!/\/exec(\?.*)?$/i.test(ENDPOINT_LIMPO)) {
+    problemas.push('ENDPOINT_URL inválida: deve terminar exatamente com /exec.');
+  }
+
+  if (!TOKEN_LIMPO || TOKEN_LIMPO.includes('COLE_AQUI') || TOKEN_LIMPO.toLowerCase() === 'token') {
+    problemas.push('TOKEN não configurado (vazio ou valor de exemplo). Cole o token real no topo do index.html.');
+  } else if (/\s/.test(TOKEN_LIMPO)) {
+    problemas.push('TOKEN contém espaços ou quebras de linha.');
+  }
+
+  return problemas;
+}
+
+function htmlTravaVisual() {
+  const probs = diagnosticarConfig();
+  if (probs.length > 0) {
+    return `<div class="trava-config" data-trava-banner>
+      <strong>🔒 Trava de configuração (envio pausado)</strong>
+      ${probs.map(msg => `<span>• ${esc(msg)}</span>`).join('')}
+      <span>Os pulsos continuam salvos offline no aparelho e subirão assim que corrigir.</span>
+    </div>`;
+  }
+  if (travaRuntimeMsg) {
+    return `<div class="trava-config" data-trava-banner>
+      <strong>🔒 Atenção na conexão com o servidor</strong>
+      <span>${esc(travaRuntimeMsg)}</span>
+    </div>`;
+  }
+  return '';
+}
+
+function atualizarBannerTrava() {
+  const atual = $app.querySelector('[data-trava-banner]');
+  const novoHtml = htmlTravaVisual();
+  if (!atual && !novoHtml) return;
+  if (atual && !novoHtml) {
+    atual.remove();
+    return;
+  }
+  if (atual && novoHtml) {
+    atual.outerHTML = novoHtml;
+    return;
+  }
+  const headerEl = $app.querySelector('header');
+  if (headerEl && novoHtml) {
+    headerEl.insertAdjacentHTML('afterend', novoHtml);
+  }
+}
+
+// ==================== UTILITÁRIOS DE DATA E ID ====================
 function isoLocal(msOuDate) {
   const d = (msOuDate instanceof Date) ? msOuDate : new Date(msOuDate !== undefined ? msOuDate : Date.now());
   const off = -d.getTimezoneOffset();
@@ -392,7 +545,7 @@ function obterAparelhoId() {
   }
 }
 
-/* ==================== BANCO OFFLINE (INDEXEDDB) ==================== */
+// ==================== BANCO OFFLINE (INDEXEDDB) ====================
 function abrirBanco() {
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve, reject) => {
@@ -482,9 +635,7 @@ async function atualizarContadoresFila() {
     qtdPendentesEv = cEv;
     qtdPendentesFoto = cFoto;
     qtdErrosPermanentes = cErr;
-  } catch (err) {
-    // Mantém últimos contadores conhecidos
-  }
+  } catch (err) {}
   atualizarIndicadorSync();
 }
 
@@ -546,7 +697,7 @@ function montarEventoBase(atividade, detalhe, fonte = 'toque', ref_event_id = ''
   const instanteMs = tsCustomMs !== null ? tsCustomMs : Date.now();
   return {
     _ordem: Date.now() * 1000 + ordemCriacao,
-    token: TOKEN,
+    token: TOKEN_LIMPO,
     event_id: gerarEventId(),
     ts_aparelho: isoLocal(instanteMs),
     pedido: S.rascunho.num || '',
@@ -568,7 +719,7 @@ function enfileirarEvento(atividade, detalhe, fonte = 'toque', ref_event_id = ''
   const evento = montarEventoBase(atividade, detalhe, fonte, ref_event_id, tsCustomMs);
   qtdPendentesEv++;
 
-  S.gravaria = `${horaSeg(tsCustomMs || Date.now())} · ${atividade}${detalhe ? ' · ' + detalhe : ''}`;
+  S.gravaria = `${horaSeg(tsCustomMs || Date.now())} · ${atividade} (${fonte})${detalhe ? ' · ' + detalhe : ''}`;
   salvarEstadoLocal();
   atualizarIndicadorSync();
 
@@ -585,10 +736,6 @@ function enfileirarEvento(atividade, detalhe, fonte = 'toque', ref_event_id = ''
   return evento;
 }
 
-/**
- * Separa o pulso leve (vai na hora para a aba `eventos` com o timestamp real da câmera)
- * do arquivo JPEG (vai em segundo plano para a aba `fotos` e Google Drive).
- */
 function enfileirarFotoSeparada(atividade, tipoFoto, refEventId, tsCapturaMs, tsConfirmacaoMs, extraKv = '') {
   const capturaMs = tsCapturaMs || tsConfirmacaoMs;
   const duracaoTelaS = S.fotoTelaAbertaMs
@@ -599,11 +746,10 @@ function enfileirarFotoSeparada(atividade, tipoFoto, refEventId, tsCapturaMs, ts
   const arquivo = gerarNomeArquivoFoto(S.rascunho.num, tipoFoto, capturaMs, eventoId);
   const detalhePulso = `tipo=${tipoFoto};kb=${kb};duracao_s=${duracaoTelaS}${extraKv};arquivo=${arquivo}`;
 
-  // 1. Pulso leve imediato (mesma fila prioritária dos toques)
   ordemCriacao = (ordemCriacao + 1) % 1000;
   const pulso = {
     _ordem: Date.now() * 1000 + ordemCriacao,
-    token: TOKEN,
+    token: TOKEN_LIMPO,
     event_id: eventoId,
     ts_aparelho: isoLocal(capturaMs),
     pedido: S.rascunho.num || '',
@@ -620,7 +766,6 @@ function enfileirarFotoSeparada(atividade, tipoFoto, refEventId, tsCapturaMs, ts
     ref_event_id: refEventId || ''
   };
 
-  // 2. Upload da imagem em segundo plano (aba `fotos` + Drive)
   ordemCriacao = (ordemCriacao + 1) % 1000;
   const base64Puro = S.fotoPreviewBase64 && S.fotoPreviewBase64.includes(',')
     ? S.fotoPreviewBase64.split(',')[1]
@@ -629,7 +774,7 @@ function enfileirarFotoSeparada(atividade, tipoFoto, refEventId, tsCapturaMs, ts
   const pacoteFoto = {
     _ordem: Date.now() * 1000 + ordemCriacao,
     tipo: 'foto',
-    token: TOKEN,
+    token: TOKEN_LIMPO,
     event_id: eventoId,
     foto_id: eventoId,
     ref_event_id: refEventId || '',
@@ -670,28 +815,32 @@ function enfileirarFotoSeparada(atividade, tipoFoto, refEventId, tsCapturaMs, ts
   return pulso;
 }
 
-/* ==================== ENVIO E FILAS INDEPENDENTES ==================== */
+// ==================== ENVIO E FILAS INDEPENDENTES ====================
 async function postarPayload(item, timeoutMs) {
-  if (!ENDPOINT_URL || ENDPOINT_URL.includes('COLE_AQUI')) {
-    throw new Error('Configure ENDPOINT_URL no topo do arquivo');
-  }
-  if (!TOKEN || TOKEN.includes('COLE_AQUI')) {
-    throw new Error('Configure TOKEN no topo do arquivo');
+  const problemasConfig = diagnosticarConfig();
+  if (problemasConfig.length > 0) {
+    throw new Error('Trava de configuração ativa');
   }
 
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timeoutId = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
 
   try {
-    const payload = { ...item, token: TOKEN };
+    const payload = { ...item, token: TOKEN_LIMPO };
     delete payload._ordem;
 
-    const res = await fetch(ENDPOINT_URL, {
+    const res = await fetch(ENDPOINT_LIMPO, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(payload),
       signal: controller ? controller.signal : undefined
     });
+
+    if (res.status === 405) {
+      travaRuntimeMsg = 'HTTP 405: O endereço em ENDPOINT_URL não aceitou POST. Confira se é o link /exec do Apps Script.';
+      atualizarBannerTrava();
+      throw new Error('HTTP 405 (URL não aceita POST)');
+    }
 
     if (!res.ok) {
       throw new Error(`HTTP ${res.status}`);
@@ -702,15 +851,26 @@ async function postarPayload(item, timeoutMs) {
     try {
       json = JSON.parse(texto);
     } catch (parseErr) {
-      throw new Error('Resposta inválida do servidor');
+      travaRuntimeMsg = 'O servidor respondeu HTML em vez de JSON. Verifique no Apps Script se "Quem pode acessar" está como "Qualquer pessoa".';
+      atualizarBannerTrava();
+      throw new Error('Resposta não é JSON');
     }
 
     if (!json || json.ok !== true) {
       const codErro = json && json.erro ? String(json.erro) : 'resposta_invalida';
+      if (codErro === 'token') {
+        travaRuntimeMsg = 'TOKEN recusado pelo Apps Script. Confira se TOKEN no index.html é igual ao TOKEN_ATIVO publicado na Nova versão.';
+        atualizarBannerTrava();
+      }
       const erroObj = new Error(`Recusado (${codErro})`);
       erroObj.permanente = ERROS_PERMANENTES.has(codErro);
       erroObj.codigo = codErro;
       throw erroObj;
+    }
+
+    if (travaRuntimeMsg) {
+      travaRuntimeMsg = '';
+      atualizarBannerTrava();
     }
     return json;
   } finally {
@@ -722,6 +882,10 @@ function agendarSyncEventos(atrasoMs) {
   if (timerRetryEv) {
     clearTimeout(timerRetryEv);
     timerRetryEv = null;
+  }
+  if (diagnosticarConfig().length > 0) {
+    atualizarIndicadorSync();
+    return;
   }
   if (atrasoMs <= 0) {
     sincronizarEventos();
@@ -738,6 +902,10 @@ function agendarSyncFotos(atrasoMs) {
     clearTimeout(timerRetryFoto);
     timerRetryFoto = null;
   }
+  if (diagnosticarConfig().length > 0) {
+    atualizarIndicadorSync();
+    return;
+  }
   if (atrasoMs <= 0) {
     sincronizarFotos();
     return;
@@ -751,6 +919,10 @@ function agendarSyncFotos(atrasoMs) {
 async function executarSincronizacaoEventos() {
   if (syncEvAtivo) {
     syncEvNovaPassagem = true;
+    return;
+  }
+  if (diagnosticarConfig().length > 0) {
+    atualizarIndicadorSync();
     return;
   }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -810,7 +982,7 @@ async function executarSincronizacaoEventos() {
   } finally {
     syncEvAtivo = false;
     await atualizarContadoresFila();
-    if (qtdPendentesEv > 0) {
+    if (qtdPendentesEv > 0 && diagnosticarConfig().length === 0) {
       if (syncEvNovaPassagem && falhasEv === 0) {
         syncEvNovaPassagem = false;
         agendarSyncEventos(0);
@@ -818,7 +990,7 @@ async function executarSincronizacaoEventos() {
         const backoff = Math.min(60000, 5000 * Math.pow(2, Math.max(0, falhasEv - 1)));
         agendarSyncEventos(backoff);
       }
-    } else if (qtdPendentesFoto > 0 && !syncFotoAtivo) {
+    } else if (qtdPendentesFoto > 0 && !syncFotoAtivo && diagnosticarConfig().length === 0) {
       agendarSyncFotos(0);
     }
   }
@@ -838,6 +1010,10 @@ function sincronizarEventos() {
 async function executarSincronizacaoFotos() {
   if (syncFotoAtivo) {
     syncFotoNovaPassagem = true;
+    return;
+  }
+  if (diagnosticarConfig().length > 0) {
+    atualizarIndicadorSync();
     return;
   }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -909,7 +1085,7 @@ async function executarSincronizacaoFotos() {
   } finally {
     syncFotoAtivo = false;
     await atualizarContadoresFila();
-    if (qtdPendentesFoto > 0) {
+    if (qtdPendentesFoto > 0 && diagnosticarConfig().length === 0) {
       if (syncFotoNovaPassagem && falhasFoto === 0) {
         syncFotoNovaPassagem = false;
         agendarSyncFotos(500);
@@ -934,9 +1110,14 @@ function sincronizarFotos() {
 
 function htmlIndicadorSync() {
   if (erroArmazenamento) return `<span class="sync-err">● Armazenamento cheio</span>`;
+  const probs = diagnosticarConfig();
   const total = qtdPendentesEv + qtdPendentesFoto;
   const tagErros = qtdErrosPermanentes > 0 ? ` · ${qtdErrosPermanentes} recusado(s)` : '';
   const tagDestino = ultimoSyncInfo ? ` (${esc(ultimoSyncInfo)})` : '';
+
+  if (probs.length > 0) {
+    return `<span class="sync-err">● Trava de config ativa (${total} guardado(s) offline)</span>`;
+  }
 
   if (total === 0) {
     return (typeof navigator !== 'undefined' && navigator.onLine === false)
@@ -962,7 +1143,188 @@ function atualizarIndicadorSync() {
   if (el) el.innerHTML = htmlIndicadorSync();
 }
 
-/* ==================== DOMÍNIO E ESTADO PERSISTENTE ==================== */
+// ==================== LEITURA E GRAVAÇÃO WEB NFC ====================
+function pararNfc() {
+  if (nfcAbort) {
+    try { nfcAbort.abort(); } catch (err) {}
+    nfcAbort = null;
+  }
+  if (nfcEstado === 'lendo' || nfcEstado === 'gravando') {
+    nfcEstado = 'inativo';
+  }
+}
+
+function extrairTextoNdef(message) {
+  if (!message || !message.records) return '';
+  for (const rec of message.records) {
+    try {
+      if (rec.recordType === 'text' && rec.data) {
+        const dec = new TextDecoder(rec.encoding || 'utf-8');
+        const txt = dec.decode(rec.data).replace(/\u0000/g, '').trim();
+        if (txt) return txt;
+      }
+      if ((rec.recordType === 'mime' || rec.recordType === 'url' || rec.recordType === 'absolute-url') && rec.data) {
+        const dec = new TextDecoder('utf-8');
+        const txt = dec.decode(rec.data).replace(/\u0000/g, '').trim();
+        if (txt) return txt;
+      }
+    } catch (err) {}
+  }
+  return '';
+}
+
+function htmlStatusNfcTelaBipe() {
+  if (!CONTEXTO_SEGURO) {
+    return `<div class="nfc-badge neutro">NFC exige HTTPS (GitHub Pages) — use o leitor QR</div>`;
+  }
+  if (!TEM_WEB_NFC) {
+    return `<div class="nfc-badge neutro">Sem Web NFC neste navegador — use o leitor QR</div>`;
+  }
+  if (nfcEstado === 'lendo') {
+    return `<div class="nfc-badge ativo"><span class="dot-nfc"></span>📶 NFC ativo — aproxime da etiqueta</div>`;
+  }
+  if (nfcEstado === 'erro') {
+    return `<div class="nfc-badge alerta">${esc(nfcMensagem || 'NFC desligado no Android')}</div>
+            <button class="btn sec" data-act="ativar-nfc">📶 Tentar ativar NFC novamente</button>`;
+  }
+  return `<button class="btn" data-act="ativar-nfc">📶 Ativar leitura NFC (aproximar)</button>`;
+}
+
+// Atualiza apenas o bloco de status NFC sem recriar #f-bipe (preserva foco do bipador a laser)
+function atualizarBlocoNfcNaTela() {
+  const box = $app.querySelector('[data-nfc-status]');
+  if (box && S.tela === 'bipe') {
+    box.innerHTML = htmlStatusNfcTelaBipe();
+  }
+}
+
+async function iniciarLeituraNfc(modoTeste = false) {
+  pararNfc();
+  if (!CONTEXTO_SEGURO) {
+    nfcEstado = 'indisponivel';
+    nfcMensagem = 'NFC exige HTTPS (GitHub Pages) ou localhost.';
+    if (modoTeste) {
+      S.aviso = nfcMensagem;
+      render();
+    } else {
+      atualizarBlocoNfcNaTela();
+    }
+    return;
+  }
+  if (!TEM_WEB_NFC) {
+    nfcEstado = 'indisponivel';
+    nfcMensagem = 'Este navegador/aparelho não expõe Web NFC (use Chrome no Android).';
+    if (modoTeste) {
+      S.aviso = nfcMensagem;
+      render();
+    } else {
+      atualizarBlocoNfcNaTela();
+    }
+    return;
+  }
+
+  const ctrl = new AbortController();
+  nfcAbort = ctrl;
+
+  try {
+    const ndef = new window.NDEFReader();
+    ndef.onreadingerror = () => {
+      if (ctrl.signal.aborted) return;
+      if (navigator.vibrate) navigator.vibrate([70, 50, 70]);
+      S.aviso = 'Falha ao ler tag NFC. Encoste o aparelho firme por 1 segundo.';
+      render();
+    };
+    ndef.onreading = event => {
+      if (ctrl.signal.aborted) return;
+      const bruto = extrairTextoNdef(event.message);
+      const serial = event.serialNumber || '';
+
+      if (modoTeste) {
+        if (navigator.vibrate) navigator.vibrate(50);
+        S.nfcTesteResultado = bruto
+          ? `✓ Tag lida: "${bruto}"${serial ? ' (UID ' + serial + ')' : ''}`
+          : `Tag detectada${serial ? ' (UID ' + serial + ')' : ''}, mas está vazia (sem texto NDEF).`;
+        S.aviso = '';
+        render();
+        return;
+      }
+
+      if (!bruto) {
+        if (navigator.vibrate) navigator.vibrate([70, 50, 70]);
+        S.aviso = 'Tag NFC vazia. Grave o código pelo Menu → Tags NFC.';
+        render();
+        return;
+      }
+
+      if (navigator.vibrate) navigator.vibrate(50);
+      lerBipe(bruto, 'nfc');
+    };
+
+    await ndef.scan({ signal: ctrl.signal });
+    if (ctrl.signal.aborted) return;
+    nfcEstado = 'lendo';
+    nfcMensagem = 'NFC ativo — aproxime da etiqueta';
+    if (modoTeste) render();
+    else atualizarBlocoNfcNaTela();
+  } catch (err) {
+    if (ctrl.signal.aborted) return;
+    nfcAbort = null;
+    const nome = err && err.name ? err.name : '';
+    if (nome === 'NotAllowedError') {
+      nfcEstado = 'aguardando_toque';
+      nfcMensagem = 'Toque para liberar leitura NFC.';
+    } else if (nome === 'NotSupportedError' || nome === 'NotReadableError') {
+      nfcEstado = 'erro';
+      nfcMensagem = 'NFC desligado nas configurações do Android ou sem antena.';
+    } else {
+      nfcEstado = 'erro';
+      nfcMensagem = 'Erro ao iniciar NFC (' + (nome || 'desconhecido') + ').';
+    }
+    if (modoTeste) {
+      S.aviso = nfcMensagem;
+      render();
+    } else {
+      atualizarBlocoNfcNaTela();
+    }
+  }
+}
+
+async function iniciarGravacaoNfc(codigo) {
+  pararNfc();
+  S.nfcTesteResultado = '';
+  if (!CONTEXTO_SEGURO || !TEM_WEB_NFC) {
+    S.aviso = 'Gravação NFC exige Chrome no Android acessando via HTTPS (GitHub Pages).';
+    render();
+    return;
+  }
+
+  const ctrl = new AbortController();
+  nfcAbort = ctrl;
+  nfcEstado = 'gravando';
+  S.nfcGravandoCodigo = codigo;
+  S.aviso = '';
+  render();
+
+  try {
+    const ndef = new window.NDEFReader();
+    await ndef.write(codigo, { signal: ctrl.signal });
+    if (ctrl.signal.aborted) return;
+    pararNfc();
+    S.nfcGravandoCodigo = '';
+    if (navigator.vibrate) navigator.vibrate([60, 40, 100]);
+    S.nfcTesteResultado = `✓ Etiqueta "${codigo}" gravada na tag NFC com sucesso!`;
+    render();
+  } catch (err) {
+    if (ctrl.signal.aborted) return;
+    pararNfc();
+    S.nfcGravandoCodigo = '';
+    const nome = err && err.name ? err.name : 'Erro';
+    S.aviso = `Não foi possível gravar na tag (${nome}). Confira se o NFC está ligado e se a tag não está travada.`;
+    render();
+  }
+}
+
+// ==================== DOMÍNIO E ESTADO PERSISTENTE ====================
 const DOCAS = { D1: 'Doca 1', D2: 'Doca 2', D3: 'Doca 3' };
 const CATEGORIAS = ['Carne', 'Iogurte', 'Congelado', 'Frutas e legumes'];
 const PONTOS = [
@@ -1003,7 +1365,9 @@ function estadoPadrao() {
     fotoCapturaTs: 0,
     fotoPreviewBase64: null,
     fotoPreviewKb: 0,
-    fotoPreviewMeta: ''
+    fotoPreviewMeta: '',
+    nfcGravandoCodigo: '',
+    nfcTesteResultado: ''
   };
 }
 
@@ -1018,7 +1382,9 @@ function salvarEstadoLocal() {
       fotoPreviewMeta: '',
       fotoCapturaTs: 0,
       confirmaDesfazer: false,
-      aviso: ''
+      aviso: '',
+      nfcGravandoCodigo: '',
+      nfcTesteResultado: ''
     };
     localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(copia));
   } catch (err) {}
@@ -1036,14 +1402,16 @@ function restaurarEstadoLocal() {
       fotoPreviewMeta: '',
       fotoCapturaTs: 0,
       confirmaDesfazer: false,
-      aviso: ''
+      aviso: '',
+      nfcGravandoCodigo: '',
+      nfcTesteResultado: ''
     });
 
     if (!S.op) {
       S.tela = 'entrar';
       return;
     }
-    if (S.tela === 'confirmado') {
+    if (S.tela === 'confirmado' || S.tela === 'nfc-tags') {
       S.tela = S.ativo ? 'pedido' : 'inicio';
     }
     if ((S.tela === 'bipe' || S.tela === 'digitar') && !S.bipeAlvo) {
@@ -1066,7 +1434,9 @@ const dur = ms => {
   const p = n => String(n).padStart(2, '0');
   return `${p(Math.floor(s / 60))}:${p(s % 60)}`;
 };
-const esc = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const MAPA_ESC = { '&': '\x26amp;', '<': '\x26lt;', '>': '\x26gt;', '"': '\x26quot;' };
+const esc = v => String(v).replace(/[&<>"]/g, c => MAPA_ESC[c]);
 const docaNome = id => DOCAS[id] || id || '';
 const pontoObj = id => PONTOS.find(p => p.id === id) || { id, nome: id, etiqueta: 'de ' + id };
 
@@ -1089,7 +1459,9 @@ function gravar(atividade, detalhe, rotulo, fonte = 'toque', tsCustomMs = null) 
     fotoPreviewBase64: null,
     fotoPreviewKb: 0,
     fotoPreviewMeta: '',
-    fotoCapturaTs: 0
+    fotoCapturaTs: 0,
+    nfcGravandoCodigo: '',
+    nfcTesteResultado: ''
   });
   const evento = enfileirarEvento(atividade, detalhe, fonte, '', tsCustomMs);
   S.pilha.push({ snap, atividade, rotulo, t: tsCustomMs || Date.now(), eventId: evento.event_id });
@@ -1099,6 +1471,7 @@ function gravar(atividade, detalhe, rotulo, fonte = 'toque', tsCustomMs = null) 
 }
 
 function desfazer() {
+  pararNfc();
   const ultimo = S.pilha.pop();
   if (!ultimo) return;
   const pilhaRestante = S.pilha;
@@ -1111,7 +1484,9 @@ function desfazer() {
     fotoPreviewBase64: null,
     fotoPreviewKb: 0,
     fotoPreviewMeta: '',
-    fotoCapturaTs: 0
+    fotoCapturaTs: 0,
+    nfcGravandoCodigo: '',
+    nfcTesteResultado: ''
   });
   const detalheDesfazer = `alvo=${limparValorKv(ultimo.atividade || 'DESCONHECIDO')};rotulo=${limparValorKv(ultimo.rotulo)}`;
   enfileirarEvento('DESFAZER', detalheDesfazer, 'toque', ultimo.eventId || '');
@@ -1120,6 +1495,9 @@ function desfazer() {
 }
 
 function ir(tela) {
+  if (tela !== 'bipe' && tela !== 'nfc-tags') {
+    pararNfc();
+  }
   S.tela = tela;
   S.aviso = '';
   S.confirmaDesfazer = false;
@@ -1127,6 +1505,10 @@ function ir(tela) {
   S.fotoPreviewKb = 0;
   S.fotoPreviewMeta = '';
   S.fotoCapturaTs = 0;
+  if (tela !== 'nfc-tags') {
+    S.nfcGravandoCodigo = '';
+    S.nfcTesteResultado = '';
+  }
   if (tela === 'foto-produto' || tela === 'foto-avaria' || tela === 'foto-camara') {
     S.fotoTelaAbertaMs = Date.now();
   }
@@ -1135,6 +1517,9 @@ function ir(tela) {
     try { history.pushState({ tela }, ''); } catch (err) {}
   }
   render();
+  if (tela === 'bipe') {
+    iniciarLeituraNfc(false);
+  }
 }
 
 window.addEventListener('popstate', () => {
@@ -1149,6 +1534,9 @@ window.addEventListener('popstate', () => {
     } else if (S.confirmaDesfazer) {
       S.confirmaDesfazer = false;
       render();
+    } else if (S.tela === 'nfc-tags') {
+      pararNfc();
+      ir('menu');
     } else if (S.tela === 'menu') {
       ir(S.voltarPara || (S.ativo ? 'pedido' : 'inicio'));
     } else if (S.tela === 'digitar') {
@@ -1237,7 +1625,7 @@ function renderFotoScreen(titulo, sub, actionSalvar, actionPularTexto, actionPul
   </main>${rodape(actionPularTexto ? `<button class="btn sec" data-act="${actionPularCmd}">${actionPularTexto}</button>` : '')}`;
 }
 
-/* ==================== TELAS ==================== */
+// ==================== TELAS ====================
 const T = {
   entrar: () => `<main>
       <h1>Qual é o seu código?</h1>
@@ -1311,7 +1699,7 @@ const T = {
         <div class="linha"><div class="valor"><span>O que chega</span><b>${p.cat || 'Não informado'}</b></div><button class="mudar" data-act="ir" data-v="categoria">Mudar</button></div>
         <div class="linha"><div class="valor"><span>Equipe</span><b>${esc(textoEquipe(p))}</b></div><button class="mudar" data-act="mudar-equipe-resumo">Mudar</button></div>
       </div>
-      <p class="sub">Ao iniciar, você deverá bipar a etiqueta da doca para confirmar a localização.</p>
+      <p class="sub">Ao iniciar, aproxime da tag NFC ou bipe o QR da doca.</p>
     </main>${rodape(`<button class="btn" data-act="comecar">▶ Começar pedido</button>`)}`;
   },
 
@@ -1327,16 +1715,16 @@ const T = {
       : `<button class="btn sec" data-act="desfazer" ${ultimo ? '' : 'disabled'}>↶ Desfazer</button>`;
 
     if (alvo.modo === 'inicio-pedido') {
-      txtPrincipal = 'Bipe a etiqueta da Doca';
-      txtSub = 'Confirme onde o fornecedor está para iniciar.';
+      txtPrincipal = 'Confirme a etiqueta da Doca';
+      txtSub = 'Encoste na tag NFC ou bipe o QR onde o fornecedor está.';
       acoesRodape = `<button class="btn sec" data-act="digitar">Etiqueta não lê</button><button class="btn sec" data-act="ir" data-v="resumo">← Voltar</button>`;
     } else if (alvo.modo === 'volta-doca') {
-      txtPrincipal = `Bipe a etiqueta da ${docaNome(alvo.valor)}`;
-      txtSub = 'Confirmação física de retorno à doca.';
+      txtPrincipal = `Retorno à ${docaNome(alvo.valor)}`;
+      txtSub = 'Encoste na tag NFC ou bipe o QR da doca.';
       acoesRodape = `<button class="btn sec" data-act="digitar">Etiqueta não lê</button>${btnDesfazer}`;
     } else if (alvo.modo === 'blind-entrega') {
-      txtPrincipal = 'Bipe a etiqueta da Câmara';
-      txtSub = 'Aponte o leitor para o local onde deixou o pallet.';
+      txtPrincipal = 'Confirme a Câmara';
+      txtSub = 'Encoste na tag NFC ou bipe o QR onde deixou o pallet.';
       acoesRodape = `<button class="btn sec" data-act="digitar">Etiqueta não lê</button><div class="duas"><button class="btn sec" data-act="ir" data-v="pedido">← Voltar</button>${btnDesfazer}</div>`;
     }
 
@@ -1344,9 +1732,9 @@ const T = {
       <h1>${esc(txtPrincipal)}</h1>
       <p class="sub">${esc(txtSub)}</p>
       <div class="bipe">
-        <div class="icone">▣</div>
-        <input id="f-bipe" inputmode="none" autocomplete="off" placeholder="1. Toque aqui · 2. Bipe">
-        <button class="btn sec" data-act="simular">Simular bipe (protótipo)</button>
+        <div data-nfc-status style="display:grid; gap:10px;">${htmlStatusNfcTelaBipe()}</div>
+        <input id="f-bipe" inputmode="none" autocomplete="off" placeholder="Leitor QR: 1. Toque · 2. Gatilho">
+        <button class="btn sec" data-act="simular">Simular leitura (teste)</button>
       </div>
       ${S.aviso ? `<div class="aviso">${S.aviso}</div>` : ''}
     </main>${rodape(acoesRodape)}`;
@@ -1364,593 +1752,4 @@ const T = {
         <input class="campo" id="f-dig" autocomplete="off" autocapitalize="characters" placeholder="Código">
       </div>
       ${S.aviso ? `<div class="aviso">${S.aviso}</div>` : ''}
-    </main>${rodape(`<button class="btn" data-act="digitar-ok">Confirmar</button><button class="btn sec" data-act="ir" data-v="bipe">← Voltar</button>`)}`;
-  },
-
-  confirmado: () => `<main>
-      <div class="ok">
-        <div class="icone">✓</div>
-        <h1>${esc(S.okTexto)}</h1>
-      </div>
-    </main>${S.okDivergente ? rodape(`<div class="duas"><button class="btn sec" data-act="desfazer-sim">↶ Desfazer</button><button class="btn" data-act="confirmado-avancar">Continuar</button></div>`) : ''}`,
-
-  'confirmar-camara': () => `<main>
-      <div class="cartao local" style="text-align:center; padding:30px 10px;">
-        <span style="font-size:20px;">Você bipou:</span>
-        <div class="grande" style="font-size:32px; color:var(--sh-verde-escuro); margin-top:10px;">${esc(pontoObj(S.camaraLida).nome)}</div>
-      </div>
-    </main>${rodape(`<div class="duas"><button class="btn sec" data-act="camara-voltar">← Voltar</button><button class="btn" data-act="camara-continuar">Continuar</button></div>`)}`,
-
-  'pre-filtro': () => `<main>
-      <h1>Pré-filtro</h1>
-      <p class="sub">Faça a inspeção inicial do lote.</p>
-      <div class="cartao" style="margin:20px 0; padding:30px; text-align:center;">
-        <h2>O pré-filtro foi concluído?</h2>
-      </div>
-    </main>${rodape(`<button class="btn grande" data-act="pre-filtro-ok">Sim, pré-filtro feito</button>`)}`,
-
-  'foto-produto': () => renderFotoScreen(
-    'Foto do Produto Aceito',
-    'Obrigatório: foto geral clara dos itens aceitos.',
-    'foto-produto-salvar',
-    null,
-    null
-  ),
-
-  'foto-avaria': () => renderFotoScreen(
-    'Foto de Avaria',
-    'Alta nitidez para avaliação de Compras (se houver avaria).',
-    'foto-avaria-salvar',
-    'Pular (Nenhuma avaria)',
-    'foto-avaria-pular'
-  ),
-
-  'foto-camara': () => renderFotoScreen(
-    'Comprovante do Pallet',
-    'Foto rápida apenas para identificar o mesmo pallet no local.',
-    'foto-camara-salvar',
-    null,
-    null
-  ),
-
-  pedido: () => {
-    if (S.local) {
-      return `<main>
-        <div class="cartao local">
-          <span>Você está em</span>
-          <span class="grande">${esc(pontoObj(S.local).nome)}</span>
-          <span>desde ${horaMin(S.localDesde)} · Pallet #${S.viagens || 1}</span>
-        </div>
-        <button class="btn grande" data-act="voltei">↩ Voltei à doca</button>
-        <button class="btn sec" data-act="levei-pallet">Cheguei em outro lugar</button>
-      </main>${rodapeDesfazer()}`;
-    }
-    return `<main>
-      <div class="cartao">
-        <span>Na ${docaNome(S.rascunho.doca)}${S.viagens ? ' · ' + S.viagens + ' pallet(s) entregue(s)' : ''}</span>
-        <span class="grande">Pronto para sair com o pallet</span>
-      </div>
-      <button class="btn grande" data-act="levei-pallet">🡒 Levei pallet</button>
-      <button class="btn fim" data-act="ir" data-v="ultimo-confirmar">Finalizar pedido</button>
-    </main>${rodapeDesfazer()}`;
-  },
-
-  'ultimo-confirmar': () => `<main>
-      <h1>Finalizar pedido?</h1>
-      <div class="cartao">
-        <span>Pedido ${esc(S.rascunho.num)} · ${docaNome(S.rascunho.doca)} · ${S.viagens || 0} pallet(s)</span>
-        <span class="grande">O pedido será encerrado.</span>
-      </div>
-      <button class="btn" data-act="ultimo-sim">✓ Sim, finalizar</button>
-      <button class="btn sec" data-act="ir" data-v="pedido">Não, voltar ao pedido</button>
-    </main>`,
-
-  menu: () => `<main>
-      <h1>Menu</h1>
-      <div class="cartao">
-        <span>Aparelho: <b>${esc(obterAparelhoId())}</b></span>
-        <span>Pulsos na fila: <b>${qtdPendentesEv}</b> · Fotos na fila: <b>${qtdPendentesFoto}</b></span>
-      </div>
-      <div class="menu-lista">
-        <button class="btn sec" data-act="forcar-sync">↻ Forçar sincronização agora</button>
-        <button class="btn sec" data-act="menu-equipe">Mudar equipe</button>
-        <button class="btn sec" data-act="trocar-op">Trocar operador</button>
-      </div>
-    </main>${voltar(S.voltarPara)}`
-};
-
-function vincularCampoBipe(bipe) {
-  let timerReserva = null;
-
-  bipe.addEventListener('click', () => {
-    bipe.setAttribute('inputmode', 'text');
-    bipe.blur();
-    bipe.focus();
-    setTimeout(() => bipe.setAttribute('inputmode', 'none'), 250);
-  });
-
-  const dispararLeitura = () => {
-    if (timerReserva) {
-      clearTimeout(timerReserva);
-      timerReserva = null;
-    }
-    const valor = bipe.value;
-    if (!valor || !valor.trim()) return;
-    bipe.value = '';
-    lerBipe(valor, 'bipe');
-  };
-
-  bipe.addEventListener('keydown', e => {
-    if (e.key === 'Enter' || e.keyCode === 13) {
-      e.preventDefault();
-      dispararLeitura();
-    }
-  });
-
-  bipe.addEventListener('beforeinput', e => {
-    if (e.inputType === 'insertLineBreak') {
-      e.preventDefault();
-      dispararLeitura();
-    }
-  });
-
-  bipe.addEventListener('input', () => {
-    if (timerReserva) clearTimeout(timerReserva);
-    if (bipe.value && bipe.value.trim().length >= 2) {
-      timerReserva = setTimeout(dispararLeitura, 500);
-    }
-  });
-}
-
-function render() {
-  if (!T[S.tela]) S.tela = S.op ? (S.ativo ? 'pedido' : 'inicio') : 'entrar';
-  $app.classList.toggle('tema-escuro', S.tela === 'bipe' || S.tela === 'digitar' || S.tela === 'confirmado');
-  const ultimoTexto = S.gravaria ? `Último: ${esc(S.gravaria)}` : 'Nenhum evento ainda';
-  $app.innerHTML = `${cabecalho()}${T[S.tela]()}<div class="grava"><div data-sync-status>${htmlIndicadorSync()}</div><div>${ultimoTexto}</div></div>`;
-
-  const campo = $app.querySelector('input.campo');
-  if (campo && !campo.classList.contains('apoio-campo')) campo.focus();
-
-  const bipe = document.getElementById('f-bipe');
-  if (bipe) vincularCampoBipe(bipe);
-}
-
-/* ==================== LISTENERS GLOBAIS ==================== */
-$app.addEventListener('mousedown', e => {
-  const bipe = document.getElementById('f-bipe');
-  if (bipe && document.activeElement === bipe && e.target !== bipe) {
-    e.preventDefault();
-  }
-});
-
-$app.addEventListener('change', async e => {
-  if (e.target.classList.contains('input-foto')) {
-    const file = e.target.files[0];
-    if (!file) return;
-
-    // Captura o timestamp exato do retorno da câmera (antes da compressão e antes do clique de confirmação)
-    const tsCapturaMs = Date.now();
-    const perfil = PERFIS_FOTO[S.tela] || PERFIS_FOTO['foto-produto'];
-
-    S.aviso = 'Comprimindo imagem, aguarde...';
-    render();
-    try {
-      const res = await comprimirImagem(file, perfil.max, perfil.q);
-      S.fotoPreviewBase64 = res.dataUrl;
-      S.fotoPreviewKb = res.tamanhoKb;
-      S.fotoCapturaTs = tsCapturaMs;
-      S.fotoPreviewMeta = `${res.largura}×${res.altura}px · ~${res.tamanhoKb} KB · ${horaSeg(tsCapturaMs)}`;
-      S.aviso = '';
-    } catch (err) {
-      S.aviso = 'Erro ao processar imagem. Tente novamente.';
-      S.fotoPreviewBase64 = null;
-      S.fotoPreviewKb = 0;
-      S.fotoCapturaTs = 0;
-      S.fotoPreviewMeta = '';
-    }
-    render();
-  }
-});
-
-$app.addEventListener('keydown', e => {
-  if (e.key !== 'Enter' && e.keyCode !== 13) return;
-  const id = e.target && e.target.id;
-  if (id === 'f-op') $app.querySelector('[data-act="entrar"]')?.click();
-  if (id === 'f-num') $app.querySelector('[data-act="numero"]')?.click();
-  if (id === 'f-dig') $app.querySelector('[data-act="digitar-ok"]')?.click();
-  if (e.target && e.target.classList.contains('apoio-campo')) {
-    $app.querySelector('[data-act="apoio"]')?.click();
-  }
-});
-
-function normalizarCodigoEtiqueta(raw, tipoEsperado) {
-  let texto = String(raw).normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
-  if (!texto) return '';
-  if (texto.startsWith('DOCA:') || texto.startsWith('ENTREGA:')) return texto;
-  if (['DOCA 1', 'D1'].includes(texto)) return 'DOCA:D1';
-  if (['DOCA 2', 'D2'].includes(texto)) return 'DOCA:D2';
-  if (['DOCA 3', 'D3'].includes(texto)) return 'DOCA:D3';
-  if (['CAMARA FRIA', 'CF'].includes(texto)) return 'ENTREGA:CF';
-  if (['CAMARA REFRIGERADA', 'CR'].includes(texto)) return 'ENTREGA:CR';
-  if (texto.includes('FRUTAS') || texto === 'FLV') return 'ENTREGA:FLV';
-  return (tipoEsperado === 'DOCA' ? 'DOCA:' : 'ENTREGA:') + texto;
-}
-
-function avancaBipeConfirmado() {
-  if (!S.bipeAlvo) return ir(S.ativo ? 'pedido' : 'inicio');
-  if (S.bipeAlvo.modo === 'inicio-pedido') ir('pre-filtro');
-  else if (S.bipeAlvo.modo === 'volta-doca') ir('pedido');
-}
-
-function lerBipe(raw, fonte) {
-  const instanteBipeMs = Date.now();
-  const alvo = S.bipeAlvo;
-  if (!alvo) return;
-
-  const texto = normalizarCodigoEtiqueta(raw, alvo.tipo);
-  if (!texto) {
-    S.aviso = 'Digite ou bipe o código.';
-    render();
-    return;
-  }
-  const tipo = texto.startsWith('DOCA:') ? 'DOCA' : texto.startsWith('ENTREGA:') ? 'ENTREGA' : '';
-  if (!tipo) {
-    S.aviso = `Código não reconhecido: ${esc(texto)}`;
-    render();
-    return;
-  }
-
-  if (alvo.modo === 'inicio-pedido') {
-    if (tipo !== 'DOCA') {
-      S.aviso = 'Bipe uma etiqueta de DOCA para iniciar.';
-      render();
-      return;
-    }
-    S.rascunho.doca = texto.slice(5);
-    S.ativo = true;
-    S.inicio = instanteBipeMs;
-    S.viagens = 0;
-    S.ultimoFiltroEventId = '';
-    gravar(
-      'DOCA_INICIO',
-      `doca=${S.rascunho.doca};equipe=${S.rascunho.pessoas}`,
-      'Iniciou pedido na Doca',
-      fonte,
-      instanteBipeMs
-    );
-    ir('pre-filtro');
-    return;
-  }
-
-  if (alvo.modo === 'blind-entrega') {
-    if (tipo !== 'ENTREGA') {
-      S.aviso = 'Bipe uma etiqueta de CÂMARA (Entrega).';
-      render();
-      return;
-    }
-    S.camaraLida = texto.slice(8);
-    S.camaraBipeTs = instanteBipeMs;
-    S.camaraFonte = fonte;
-    salvarEstadoLocal();
-    ir('confirmar-camara');
-    return;
-  }
-
-  if (tipo !== alvo.tipo) {
-    S.aviso = 'Etiqueta incorreta.';
-    render();
-    return;
-  }
-
-  const codigoLido = alvo.tipo === 'DOCA' ? texto.slice(5) : texto.slice(8);
-  const bate = codigoLido === alvo.valor;
-  const lugarLegivel = alvo.tipo === 'DOCA' ? docaNome(codigoLido) : pontoObj(codigoLido).nome;
-
-  enfileirarEvento(
-    'LOCAL_CONFIRMADO',
-    `tipo=${alvo.tipo};lido=${codigoLido};esperado=${alvo.valor};divergente=${bate ? 'nao' : 'sim'}`,
-    fonte,
-    alvo.eventId || '',
-    instanteBipeMs
-  );
-
-  S.okDivergente = !bate;
-  S.okTexto = bate ? 'Confirmado!' : `Registrado ${lugarLegivel}, diferente do esperado.`;
-  S.tela = 'confirmado';
-  salvarEstadoLocal();
-  render();
-  setTimeout(() => {
-    if (S.tela === 'confirmado') avancaBipeConfirmado();
-  }, bate ? 1000 : 3500);
-}
-
-$app.addEventListener('click', e => {
-  const b = e.target.closest('[data-act]');
-  if (!b || b.disabled) return;
-  const agoraMs = Date.now();
-  const v = b.dataset.v;
-  const p = S.rascunho;
-
-  switch (b.dataset.act) {
-    case 'ir':
-      return ir(v);
-    case 'menu':
-      S.voltarPara = S.tela === 'menu' ? S.voltarPara : (S.ativo ? 'pedido' : 'inicio');
-      return ir('menu');
-    case 'forcar-sync':
-      falhasEv = 0;
-      falhasFoto = 0;
-      agendarSyncEventos(0);
-      agendarSyncFotos(300);
-      return render();
-    case 'menu-equipe':
-      S.equipeOrigem = 'menu';
-      return ir('equipe');
-    case 'mudar-equipe-resumo':
-      S.equipeOrigem = 'resumo';
-      return ir('equipe');
-    case 'entrar':
-      S.op = document.getElementById('f-op').value.trim().toUpperCase();
-      if (!S.op) {
-        S.aviso = 'Digite seu código para entrar.';
-        return render();
-      }
-      gravar('SESSAO_INICIO', `operador=${limparValorKv(S.op)}`, 'Início do turno', 'toque', agoraMs);
-      S.pilha = [];
-      return ir('inicio');
-
-    case 'novo':
-      S.toast = null;
-      S.equipeOrigem = 'novo';
-      S.viagens = 0;
-      S.ultimoFiltroEventId = '';
-      S.rascunho = novoRascunho();
-      S.rascunho.pessoas = p.pessoas;
-      S.rascunho.apoios = [...p.apoios];
-      return ir('numero');
-
-    case 'numero': {
-      const digitado = document.getElementById('f-num').value.trim();
-      if (!digitado) {
-        S.aviso = 'Digite o número do pedido.';
-        return render();
-      }
-      if (/^(DOCA:|ENTREGA:)/i.test(digitado)) {
-        S.aviso = 'Etiqueta de local detectada. Digite o número do pedido.';
-        return render();
-      }
-      p.num = digitado;
-      return ir('categoria');
-    }
-
-    case 'cat':
-      p.cat = v;
-      S.equipeOrigem = 'novo';
-      return ir('equipe');
-
-    case 'pessoas': {
-      p.pessoas = v;
-      const extra = Math.max(0, Number(v) - 1);
-      p.apoios = p.apoios.slice(0, extra);
-      if (extra === 0) {
-        if (S.equipeOrigem === 'menu') {
-          if (S.ativo) {
-            gravar('PESSOAS', 'equipe=1', 'Mudou equipe', 'toque', agoraMs);
-            return ir('pedido');
-          }
-          return ir('inicio');
-        }
-        return ir('resumo');
-      }
-      return ir('apoio');
-    }
-
-    case 'apoio': {
-      const campos = [...$app.querySelectorAll('.apoio-campo')];
-      p.apoios = campos.map(c => c.value.trim().toUpperCase());
-      if (p.apoios.some(val => !val)) {
-        S.aviso = 'Preencha todos os campos.';
-        return render();
-      }
-      if (p.apoios.some(val => /^(DOCA:|ENTREGA:)/i.test(val))) {
-        S.aviso = 'Código inválido (etiqueta de local lida no campo).';
-        return render();
-      }
-      if (S.equipeOrigem === 'menu') {
-        if (S.ativo) {
-          gravar('PESSOAS', `equipe=${p.pessoas};apoios=${p.apoios.join(',')}`, 'Mudou equipe', 'toque', agoraMs);
-          return ir('pedido');
-        }
-        return ir('inicio');
-      }
-      return ir('resumo');
-    }
-
-    case 'comecar':
-      S.bipeAlvo = { tipo: 'DOCA', modo: 'inicio-pedido', valor: null };
-      return ir('bipe');
-
-    case 'pre-filtro-ok': {
-      const durFiltroS = S.inicio ? Math.max(0, Math.round((agoraMs - S.inicio) / 1000)) : 0;
-      const evFiltro = gravar('FILTRO_FIM', `doca=${p.doca};duracao_s=${durFiltroS}`, 'Pré-filtro', 'toque', agoraMs);
-      S.ultimoFiltroEventId = evFiltro.event_id;
-      salvarEstadoLocal();
-      return ir('foto-produto');
-    }
-
-    case 'foto-descartar':
-      S.fotoPreviewBase64 = null;
-      S.fotoPreviewKb = 0;
-      S.fotoCapturaTs = 0;
-      S.fotoPreviewMeta = '';
-      return render();
-
-    case 'foto-produto-salvar':
-      enfileirarFotoSeparada('FOTO_PRODUTO_OK', 'PRODUTO', S.ultimoFiltroEventId, S.fotoCapturaTs, agoraMs);
-      return ir('foto-avaria');
-
-    case 'foto-avaria-salvar':
-      enfileirarFotoSeparada('FOTO_AVARIA', 'AVARIA', S.ultimoFiltroEventId, S.fotoCapturaTs, agoraMs);
-      return ir('pedido');
-
-    case 'foto-avaria-pular':
-      enfileirarEvento('SEM_AVARIA', 'avaria=nao', 'toque', S.ultimoFiltroEventId, agoraMs);
-      return ir('pedido');
-
-    case 'foto-camara-salvar': {
-      const tsChegada = S.camaraBipeTs || agoraMs;
-      const fonteChegada = S.camaraFonte || 'bipe';
-      const numViagem = (S.viagens || 0) + 1;
-      const evChegada = gravar(
-        'CAMARA_CHEGADA',
-        `ponto=${S.camaraLida};viagem=${numViagem}`,
-        `Chegou em ${pontoObj(S.camaraLida).nome}`,
-        fonteChegada,
-        tsChegada
-      );
-      S.viagens = numViagem;
-      enfileirarEvento(
-        'LOCAL_CONFIRMADO',
-        `tipo=ENTREGA;lido=${S.camaraLida};esperado=${S.camaraLida};divergente=nao`,
-        fonteChegada,
-        evChegada.event_id,
-        tsChegada
-      );
-      enfileirarFotoSeparada(
-        'FOTO_CAMARA',
-        'CAMARA',
-        evChegada.event_id,
-        S.fotoCapturaTs,
-        agoraMs,
-        `;ponto=${S.camaraLida};viagem=${numViagem}`
-      );
-      S.local = S.camaraLida;
-      S.localDesde = tsChegada;
-      S.camaraLida = null;
-      S.camaraBipeTs = null;
-      return ir('pedido');
-    }
-
-    case 'simular': {
-      const alvo = S.bipeAlvo || { tipo: 'DOCA', modo: 'inicio-pedido' };
-      const pseudoValor = (alvo.modo.includes('doca') || alvo.modo === 'inicio-pedido')
-        ? 'D1'
-        : (alvo.modo === 'blind-entrega' ? 'CF' : alvo.valor);
-      return lerBipe((alvo.tipo === 'DOCA' ? 'DOCA:' : 'ENTREGA:') + pseudoValor, 'bipe');
-    }
-    case 'digitar':
-      return ir('digitar');
-    case 'digitar-ok':
-      return lerBipe(document.getElementById('f-dig').value, 'manual');
-    case 'confirmado-avancar':
-      return avancaBipeConfirmado();
-
-    case 'levei-pallet':
-      S.bipeAlvo = { tipo: 'ENTREGA', modo: 'blind-entrega', valor: null };
-      return ir('bipe');
-    case 'camara-voltar':
-      S.camaraLida = null;
-      S.camaraBipeTs = null;
-      return ir('bipe');
-    case 'camara-continuar':
-      return ir('foto-camara');
-
-    case 'voltei': {
-      const evVolta = gravar(
-        'VOLTA_DOCA',
-        `de=${S.local};para=${p.doca};viagem=${S.viagens || 1}`,
-        'Voltou à doca',
-        'toque',
-        agoraMs
-      );
-      S.local = null;
-      S.bipeAlvo = { tipo: 'DOCA', modo: 'volta-doca', valor: p.doca, eventId: evVolta.event_id };
-      return ir('bipe');
-    }
-
-    case 'ultimo-sim': {
-      const durTotalS = S.inicio ? Math.max(0, Math.round((agoraMs - S.inicio) / 1000)) : 0;
-      gravar(
-        'PEDIDO_ENTREGUE',
-        `doca=${p.doca};viagens=${S.viagens || 0};duracao_s=${durTotalS}`,
-        'Finalizou pedido',
-        'toque',
-        agoraMs
-      );
-      S.toast = `Pedido ${p.num} encerrado`;
-      S.ativo = false;
-      S.local = null;
-      return ir('inicio');
-    }
-
-    case 'desfazer':
-      S.confirmaDesfazer = true;
-      S.toast = null;
-      return render();
-    case 'desfazer-sim':
-      desfazer();
-      return render();
-    case 'desfazer-nao':
-      S.confirmaDesfazer = false;
-      return render();
-    case 'trocar-op':
-      S.op = '';
-      S.ativo = false;
-      S.local = null;
-      S.viagens = 0;
-      S.ultimoFiltroEventId = '';
-      S.pilha = [];
-      S.rascunho = novoRascunho();
-      salvarEstadoLocal();
-      return ir('entrar');
-  }
-});
-
-/* ==================== TIMERS E SINCRONIZAÇÃO ==================== */
-setInterval(() => {
-  const t = { pedido: S.inicio };
-  $app.querySelectorAll('[data-timer]').forEach(el => {
-    const base = t[el.dataset.timer];
-    if (base) el.textContent = dur(Date.now() - base);
-  });
-}, 1000);
-
-window.addEventListener('online', () => {
-  falhasEv = 0;
-  falhasFoto = 0;
-  atualizarIndicadorSync();
-  agendarSyncEventos(0);
-  agendarSyncFotos(500);
-});
-
-window.addEventListener('offline', () => {
-  atualizarIndicadorSync();
-});
-
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') {
-    falhasEv = 0;
-    falhasFoto = 0;
-    agendarSyncEventos(0);
-    agendarSyncFotos(500);
-  }
-});
-
-setInterval(() => {
-  if (!syncEvAtivo && qtdPendentesEv > 0) sincronizarEventos();
-  else if (!syncFotoAtivo && qtdPendentesFoto > 0 && qtdPendentesEv === 0) sincronizarFotos();
-}, SYNC_INTERVALO_MS);
-
-window.onload = async function () {
-  restaurarEstadoLocal();
-  try { history.replaceState({ tela: S.tela }, ''); } catch (err) {}
-  render();
-  await abrirBanco().catch(() => {});
-  await migrarFilaLegadaLocalStorage();
-  await atualizarContadoresFila();
-  agendarSyncEventos(0);
-  agendarSyncFotos(1000);
-};
-</script>
-</body>
-</html>
+    </main>${rodape(`<button class="btn" data-act="dig
