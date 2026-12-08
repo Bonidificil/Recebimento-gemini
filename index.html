@@ -293,8 +293,8 @@
 /* ==================== 1. CONFIGURAÇÕES IMPORTANTES ======================= */
 /* ========================================================================= */
 
-const ENDPOINT_URL = 'https://script.google.com/macros/s/AKfycbxlze84V1rqjJ67x-xm8rBE6vZGl2IlGCMzJN47kQsi2wMIH-t3jq_vvaw5dFyJr2Z8/exec';
-const TOKEN = '01cc58ae0c5b8241c28d6d2f113ecf1adc2b9f157e89173e3b3a9bb33ebfdbe7';
+const ENDPOINT_URL = '01cc58ae0c5b8241c28d6d2f113ecf1adc2b9f157e89173e3b3a9bb33ebfdbe7';
+const TOKEN = 'https://script.google.com/macros/s/AKfycbxlze84V1rqjJ67x-xm8rBE6vZGl2IlGCMzJN47kQsi2wMIH-t3jq_vvaw5dFyJr2Z8/exec';
 
 /* ========================================================================= */
 
@@ -311,14 +311,14 @@ const STORE_EVENTOS = 'fila_eventos';
 const STORE_FOTOS = 'fila_fotos';
 const STORE_ERROS = 'fila_erros';
 
-// Rank de qualidade de fotos definido para operação
+// Rank de qualidade das 3 fotos
 const PERFIS_FOTO = {
   'foto-avaria':  { max: 1600, q: 0.85, rotulo: 'Alta nitidez (Compras)' },
   'foto-produto': { max: 1200, q: 0.72, rotulo: 'Qualidade média (Lote aceito)' },
   'foto-camara':  { max: 800,  q: 0.55, rotulo: 'Leve (Identificação do pallet)' }
 };
 
-const ERROS_PERMANENTES = new Set(['token', 'campos', 'atividade', 'aba']);
+const ERROS_PERMANENTES = new Set(['campos', 'atividade', 'aba', 'foto_invalida']);
 
 let seqId = 0;
 let ordemCriacao = 0;
@@ -339,12 +339,10 @@ let ultimoErroFoto = '';
 let qtdPendentesFoto = 0;
 
 let qtdErrosPermanentes = 0;
+let ultimoSyncInfo = '';
 let erroArmazenamento = false;
 let suprimirPushHistory = false;
 
-/**
- * Formata Date em ISO 8601 com fuso horário local (ex: 2026-12-08T10:52:11.123-03:00).
- */
 function isoLocal(msOuDate) {
   const d = (msOuDate instanceof Date) ? msOuDate : new Date(msOuDate !== undefined ? msOuDate : Date.now());
   const off = -d.getTimezoneOffset();
@@ -361,6 +359,24 @@ function gerarEventId() {
   }
   seqId = (seqId + 1) % 100000;
   return `evt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}_${seqId}`;
+}
+
+function gerarNomeArquivoFoto(pedido, tipoFoto, tsMs, eventId) {
+  const d = new Date(tsMs || Date.now());
+  const p2 = n => String(n).padStart(2, '0');
+  const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
+  const pedLimpo = String(pedido || 'SEMPEDIDO').replace(/[^a-zA-Z0-9-]/g, '').slice(0, 24) || 'SEMPEDIDO';
+  const tipoLimpo = String(tipoFoto || 'FOTO').replace(/[^A-Z0-9]/g, '');
+  const id8 = String(eventId || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 8) || '00000000';
+  return `${pedLimpo}_${tipoLimpo}_${stamp}_${id8}.jpg`;
+}
+
+function limparValorKv(v) {
+  return String(v === null || v === undefined ? '' : v)
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[;=]+/g, '_')
+    .trim()
+    .replace(/\s+/g, '_');
 }
 
 function obterAparelhoId() {
@@ -486,14 +502,9 @@ async function migrarFilaLegadaLocalStorage() {
       }
     }
     localStorage.removeItem(LEGACY_QUEUE_KEY);
-  } catch (err) {
-    // Se falhar, mantém chave antiga intacta para tentar depois
-  }
+  } catch (err) {}
 }
 
-/**
- * Redimensiona e comprime uma imagem selecionada pela câmera para Base64 JPEG.
- */
 function comprimirImagem(arquivoImagem, maxLarguraAltura, qualidade) {
   return new Promise((resolve, reject) => {
     const leitor = new FileReader();
@@ -518,8 +529,9 @@ function comprimirImagem(arquivoImagem, maxLarguraAltura, qualidade) {
         canvas.height = altura;
         canvas.getContext('2d').drawImage(img, 0, 0, largura, altura);
         const dataUrl = canvas.toDataURL('image/jpeg', qualidade);
-        const tamanhoKb = Math.round((dataUrl.length * 3) / 4 / 1024);
-        resolve({ dataUrl, tamanhoKb, largura, altura });
+        const base64Puro = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+        const tamanhoKb = Math.round((base64Puro.length * 3) / 4 / 1024);
+        resolve({ dataUrl, base64Puro, tamanhoKb, largura, altura });
       };
       img.onerror = reject;
       img.src = evento.target.result;
@@ -529,10 +541,6 @@ function comprimirImagem(arquivoImagem, maxLarguraAltura, qualidade) {
   });
 }
 
-/**
- * Monta o payload completo esperado pelo Google Apps Script e grava no IndexedDB
- * separando eventos leves (prioridade máxima) de fotos pesadas (segundo plano).
- */
 function montarEventoBase(atividade, detalhe, fonte = 'toque', ref_event_id = '', tsCustomMs = null) {
   ordemCriacao = (ordemCriacao + 1) % 1000;
   const instanteMs = tsCustomMs !== null ? tsCustomMs : Date.now();
@@ -557,23 +565,17 @@ function montarEventoBase(atividade, detalhe, fonte = 'toque', ref_event_id = ''
 }
 
 function enfileirarEvento(atividade, detalhe, fonte = 'toque', ref_event_id = '', tsCustomMs = null) {
-  const ehFoto = typeof detalhe === 'string' && detalhe.startsWith('data:image/');
   const evento = montarEventoBase(atividade, detalhe, fonte, ref_event_id, tsCustomMs);
-  const storeAlvo = ehFoto ? STORE_FOTOS : STORE_EVENTOS;
+  qtdPendentesEv++;
 
-  if (ehFoto) qtdPendentesFoto++;
-  else qtdPendentesEv++;
-
-  const detalheCurto = ehFoto ? '[FOTO NA FILA]' : detalhe;
-  S.gravaria = `${horaSeg(tsCustomMs || Date.now())} · ${atividade}${detalheCurto ? ' · ' + detalheCurto : ''}`;
+  S.gravaria = `${horaSeg(tsCustomMs || Date.now())} · ${atividade}${detalhe ? ' · ' + detalhe : ''}`;
   salvarEstadoLocal();
   atualizarIndicadorSync();
 
-  idbPut(storeAlvo, evento)
+  idbPut(STORE_EVENTOS, evento)
     .then(() => {
       atualizarContadoresFila();
-      if (ehFoto) agendarSyncFotos(200);
-      else agendarSyncEventos(0);
+      agendarSyncEventos(0);
     })
     .catch(() => {
       erroArmazenamento = true;
@@ -583,8 +585,93 @@ function enfileirarEvento(atividade, detalhe, fonte = 'toque', ref_event_id = ''
   return evento;
 }
 
+/**
+ * Separa o pulso leve (vai na hora para a aba `eventos` com o timestamp real da câmera)
+ * do arquivo JPEG (vai em segundo plano para a aba `fotos` e Google Drive).
+ */
+function enfileirarFotoSeparada(atividade, tipoFoto, refEventId, tsCapturaMs, tsConfirmacaoMs, extraKv = '') {
+  const capturaMs = tsCapturaMs || tsConfirmacaoMs;
+  const duracaoTelaS = S.fotoTelaAbertaMs
+    ? Math.max(0, Math.round((tsConfirmacaoMs - S.fotoTelaAbertaMs) / 1000))
+    : 0;
+  const kb = S.fotoPreviewKb || 0;
+  const eventoId = gerarEventId();
+  const arquivo = gerarNomeArquivoFoto(S.rascunho.num, tipoFoto, capturaMs, eventoId);
+  const detalhePulso = `tipo=${tipoFoto};kb=${kb};duracao_s=${duracaoTelaS}${extraKv};arquivo=${arquivo}`;
+
+  // 1. Pulso leve imediato (mesma fila prioritária dos toques)
+  ordemCriacao = (ordemCriacao + 1) % 1000;
+  const pulso = {
+    _ordem: Date.now() * 1000 + ordemCriacao,
+    token: TOKEN,
+    event_id: eventoId,
+    ts_aparelho: isoLocal(capturaMs),
+    pedido: S.rascunho.num || '',
+    doca: S.rascunho.doca || '',
+    categoria: S.rascunho.cat || '',
+    atividade: atividade,
+    cracha: S.op || '',
+    cracha_apoio: (S.rascunho.apoios || []).filter(Boolean).join(', '),
+    n_pessoas: String(S.rascunho.pessoas || '1'),
+    detalhe: detalhePulso,
+    fonte: 'camera',
+    aparelho_id: obterAparelhoId(),
+    offline: typeof navigator !== 'undefined' && !navigator.onLine,
+    ref_event_id: refEventId || ''
+  };
+
+  // 2. Upload da imagem em segundo plano (aba `fotos` + Drive)
+  ordemCriacao = (ordemCriacao + 1) % 1000;
+  const base64Puro = S.fotoPreviewBase64 && S.fotoPreviewBase64.includes(',')
+    ? S.fotoPreviewBase64.split(',')[1]
+    : (S.fotoPreviewBase64 || '');
+
+  const pacoteFoto = {
+    _ordem: Date.now() * 1000 + ordemCriacao,
+    tipo: 'foto',
+    token: TOKEN,
+    event_id: eventoId,
+    foto_id: eventoId,
+    ref_event_id: refEventId || '',
+    ts_captura: isoLocal(capturaMs),
+    ts_confirmacao: isoLocal(tsConfirmacaoMs),
+    pedido: S.rascunho.num || '',
+    doca: S.rascunho.doca || '',
+    categoria: S.rascunho.cat || '',
+    tipo_foto: tipoFoto,
+    cracha: S.op || '',
+    aparelho_id: obterAparelhoId(),
+    tamanho_kb: kb,
+    arquivo: arquivo,
+    mime: 'image/jpeg',
+    base64: base64Puro
+  };
+
+  qtdPendentesEv++;
+  qtdPendentesFoto++;
+  S.gravaria = `${horaSeg(capturaMs)} · ${atividade} · ${tipoFoto} (${kb}KB)`;
+  salvarEstadoLocal();
+  atualizarIndicadorSync();
+
+  Promise.all([
+    idbPut(STORE_EVENTOS, pulso),
+    idbPut(STORE_FOTOS, pacoteFoto)
+  ])
+    .then(() => {
+      atualizarContadoresFila();
+      agendarSyncEventos(0);
+      agendarSyncFotos(300);
+    })
+    .catch(() => {
+      erroArmazenamento = true;
+      atualizarIndicadorSync();
+    });
+
+  return pulso;
+}
+
 /* ==================== ENVIO E FILAS INDEPENDENTES ==================== */
-async function postarPayload(evento, timeoutMs) {
+async function postarPayload(item, timeoutMs) {
   if (!ENDPOINT_URL || ENDPOINT_URL.includes('COLE_AQUI')) {
     throw new Error('Configure ENDPOINT_URL no topo do arquivo');
   }
@@ -596,7 +683,7 @@ async function postarPayload(evento, timeoutMs) {
   const timeoutId = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
 
   try {
-    const payload = { ...evento, token: TOKEN };
+    const payload = { ...item, token: TOKEN };
     delete payload._ordem;
 
     const res = await fetch(ENDPOINT_URL, {
@@ -621,10 +708,11 @@ async function postarPayload(evento, timeoutMs) {
     if (!json || json.ok !== true) {
       const codErro = json && json.erro ? String(json.erro) : 'resposta_invalida';
       const erroObj = new Error(`Recusado (${codErro})`);
-      erroObj.permanente = (codErro !== 'token' && ERROS_PERMANENTES.has(codErro));
+      erroObj.permanente = ERROS_PERMANENTES.has(codErro);
       erroObj.codigo = codErro;
       throw erroObj;
     }
+    return json;
   } finally {
     if (timeoutId) clearTimeout(timeoutId);
   }
@@ -697,8 +785,11 @@ async function executarSincronizacaoEventos() {
 
       const atual = fila[0];
       try {
-        await postarPayload(atual, FETCH_TIMEOUT_EV_MS);
+        const resp = await postarPayload(atual, FETCH_TIMEOUT_EV_MS);
         await idbDelete(STORE_EVENTOS, atual.event_id);
+        if (resp && resp.aba && resp.linha) {
+          ultimoSyncInfo = `${resp.aba} #${resp.linha}`;
+        }
         falhasEv = 0;
         ultimoErroEv = '';
       } catch (errEnvio) {
@@ -753,7 +844,6 @@ async function executarSincronizacaoFotos() {
     atualizarIndicadorSync();
     return;
   }
-  // Eventos de tempo sempre têm prioridade sobre fotos pesadas
   if (qtdPendentesEv > 0 && !ultimoErroEv) {
     agendarSyncEventos(0);
     agendarSyncFotos(2000);
@@ -788,14 +878,22 @@ async function executarSincronizacaoFotos() {
 
       const atual = fila[0];
       try {
-        await postarPayload(atual, FETCH_TIMEOUT_FOTO_MS);
+        const resp = await postarPayload(atual, FETCH_TIMEOUT_FOTO_MS);
         await idbDelete(STORE_FOTOS, atual.event_id);
+        if (resp && resp.aba && resp.linha) {
+          ultimoSyncInfo = `${resp.aba} #${resp.linha}`;
+        }
         falhasFoto = 0;
         ultimoErroFoto = '';
       } catch (errFoto) {
         if (errFoto && errFoto.permanente) {
-          // Guarda só metadados no registro de erro para não reter Base64 pesado
-          await idbPut(STORE_ERROS, { ...atual, detalhe: '[FOTO_RECUSADA]', erro_servidor: errFoto.codigo, movido_em: isoLocal() });
+          await idbPut(STORE_ERROS, {
+            ...atual,
+            base64: '[REMOVIDO]',
+            detalhe: '[FOTO_RECUSADA]',
+            erro_servidor: errFoto.codigo,
+            movido_em: isoLocal()
+          });
           await idbDelete(STORE_FOTOS, atual.event_id);
         } else {
           throw errFoto;
@@ -838,11 +936,12 @@ function htmlIndicadorSync() {
   if (erroArmazenamento) return `<span class="sync-err">● Armazenamento cheio</span>`;
   const total = qtdPendentesEv + qtdPendentesFoto;
   const tagErros = qtdErrosPermanentes > 0 ? ` · ${qtdErrosPermanentes} recusado(s)` : '';
+  const tagDestino = ultimoSyncInfo ? ` (${esc(ultimoSyncInfo)})` : '';
 
   if (total === 0) {
     return (typeof navigator !== 'undefined' && navigator.onLine === false)
       ? `<span class="sync-warn">● Offline (0 na fila)${tagErros}</span>`
-      : `<span class="sync-ok">● Sincronizado${tagErros}</span>`;
+      : `<span class="sync-ok">● Sincronizado${tagDestino}${tagErros}</span>`;
   }
 
   const partes = [];
@@ -883,6 +982,8 @@ function estadoPadrao() {
     rascunho: novoRascunho(),
     ativo: false,
     inicio: 0,
+    viagens: 0,
+    ultimoFiltroEventId: '',
     local: null,
     localDesde: 0,
     bipeAlvo: null,
@@ -898,7 +999,10 @@ function estadoPadrao() {
     camaraLida: null,
     camaraBipeTs: null,
     camaraFonte: 'bipe',
+    fotoTelaAbertaMs: 0,
+    fotoCapturaTs: 0,
     fotoPreviewBase64: null,
+    fotoPreviewKb: 0,
     fotoPreviewMeta: ''
   };
 }
@@ -910,14 +1014,14 @@ function salvarEstadoLocal() {
     const copia = {
       ...S,
       fotoPreviewBase64: null,
+      fotoPreviewKb: 0,
       fotoPreviewMeta: '',
+      fotoCapturaTs: 0,
       confirmaDesfazer: false,
       aviso: ''
     };
     localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(copia));
-  } catch (err) {
-    // Se falhar, segue em memória
-  }
+  } catch (err) {}
 }
 
 function restaurarEstadoLocal() {
@@ -928,7 +1032,9 @@ function restaurarEstadoLocal() {
     if (!salvo || typeof salvo !== 'object') return;
     Object.assign(S, estadoPadrao(), salvo, {
       fotoPreviewBase64: null,
+      fotoPreviewKb: 0,
       fotoPreviewMeta: '',
+      fotoCapturaTs: 0,
       confirmaDesfazer: false,
       aviso: ''
     });
@@ -960,7 +1066,7 @@ const dur = ms => {
   const p = n => String(n).padStart(2, '0');
   return `${p(Math.floor(s / 60))}:${p(s % 60)}`;
 };
-const esc = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&', '<': '<', '>': '>', '"': '"' }[c]));
+const esc = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const docaNome = id => DOCAS[id] || id || '';
 const pontoObj = id => PONTOS.find(p => p.id === id) || { id, nome: id, etiqueta: 'de ' + id };
 
@@ -981,10 +1087,12 @@ function gravar(atividade, detalhe, rotulo, fonte = 'toque', tsCustomMs = null) 
     ...S,
     pilha: [],
     fotoPreviewBase64: null,
-    fotoPreviewMeta: ''
+    fotoPreviewKb: 0,
+    fotoPreviewMeta: '',
+    fotoCapturaTs: 0
   });
   const evento = enfileirarEvento(atividade, detalhe, fonte, '', tsCustomMs);
-  S.pilha.push({ snap, rotulo, t: tsCustomMs || Date.now(), eventId: evento.event_id });
+  S.pilha.push({ snap, atividade, rotulo, t: tsCustomMs || Date.now(), eventId: evento.event_id });
   if (S.pilha.length > 25) S.pilha.shift();
   salvarEstadoLocal();
   return evento;
@@ -1001,9 +1109,12 @@ function desfazer() {
     toast: null,
     aviso: '',
     fotoPreviewBase64: null,
-    fotoPreviewMeta: ''
+    fotoPreviewKb: 0,
+    fotoPreviewMeta: '',
+    fotoCapturaTs: 0
   });
-  enfileirarEvento('DESFAZER', `Desfez: ${ultimo.rotulo}`, 'toque', ultimo.eventId || '');
+  const detalheDesfazer = `alvo=${limparValorKv(ultimo.atividade || 'DESCONHECIDO')};rotulo=${limparValorKv(ultimo.rotulo)}`;
+  enfileirarEvento('DESFAZER', detalheDesfazer, 'toque', ultimo.eventId || '');
   S.tela = anterior.tela === 'resumo' ? 'resumo' : (S.ativo ? 'pedido' : 'inicio');
   salvarEstadoLocal();
 }
@@ -1013,7 +1124,12 @@ function ir(tela) {
   S.aviso = '';
   S.confirmaDesfazer = false;
   S.fotoPreviewBase64 = null;
+  S.fotoPreviewKb = 0;
   S.fotoPreviewMeta = '';
+  S.fotoCapturaTs = 0;
+  if (tela === 'foto-produto' || tela === 'foto-avaria' || tela === 'foto-camara') {
+    S.fotoTelaAbertaMs = Date.now();
+  }
   salvarEstadoLocal();
   if (!suprimirPushHistory && typeof history !== 'undefined' && history.pushState) {
     try { history.pushState({ tela }, ''); } catch (err) {}
@@ -1021,13 +1137,14 @@ function ir(tela) {
   render();
 }
 
-// Protege o botão físico "Voltar" do Android para não fechar o app acidentalmente
 window.addEventListener('popstate', () => {
   suprimirPushHistory = true;
   try {
     if (S.fotoPreviewBase64) {
       S.fotoPreviewBase64 = null;
+      S.fotoPreviewKb = 0;
       S.fotoPreviewMeta = '';
+      S.fotoCapturaTs = 0;
       render();
     } else if (S.confirmaDesfazer) {
       S.confirmaDesfazer = false;
@@ -1302,7 +1419,7 @@ const T = {
         <div class="cartao local">
           <span>Você está em</span>
           <span class="grande">${esc(pontoObj(S.local).nome)}</span>
-          <span>desde ${horaMin(S.localDesde)}</span>
+          <span>desde ${horaMin(S.localDesde)} · Pallet #${S.viagens || 1}</span>
         </div>
         <button class="btn grande" data-act="voltei">↩ Voltei à doca</button>
         <button class="btn sec" data-act="levei-pallet">Cheguei em outro lugar</button>
@@ -1310,7 +1427,7 @@ const T = {
     }
     return `<main>
       <div class="cartao">
-        <span>Na ${docaNome(S.rascunho.doca)}</span>
+        <span>Na ${docaNome(S.rascunho.doca)}${S.viagens ? ' · ' + S.viagens + ' pallet(s) entregue(s)' : ''}</span>
         <span class="grande">Pronto para sair com o pallet</span>
       </div>
       <button class="btn grande" data-act="levei-pallet">🡒 Levei pallet</button>
@@ -1321,7 +1438,7 @@ const T = {
   'ultimo-confirmar': () => `<main>
       <h1>Finalizar pedido?</h1>
       <div class="cartao">
-        <span>Pedido ${esc(S.rascunho.num)} · ${docaNome(S.rascunho.doca)}</span>
+        <span>Pedido ${esc(S.rascunho.num)} · ${docaNome(S.rascunho.doca)} · ${S.viagens || 0} pallet(s)</span>
         <span class="grande">O pedido será encerrado.</span>
       </div>
       <button class="btn" data-act="ultimo-sim">✓ Sim, finalizar</button>
@@ -1345,7 +1462,6 @@ const T = {
 function vincularCampoBipe(bipe) {
   let timerReserva = null;
 
-  // Truque rebindScanInput validado no coletor Android (abre sessão IME sem travar teclado)
   bipe.addEventListener('click', () => {
     bipe.setAttribute('inputmode', 'text');
     bipe.blur();
@@ -1378,7 +1494,6 @@ function vincularCampoBipe(bipe) {
     }
   });
 
-  // Reserva caso o coletor injete o texto sem mandar Enter
   bipe.addEventListener('input', () => {
     if (timerReserva) clearTimeout(timerReserva);
     if (bipe.value && bipe.value.trim().length >= 2) {
@@ -1401,7 +1516,6 @@ function render() {
 }
 
 /* ==================== LISTENERS GLOBAIS ==================== */
-// Evita que botões roubem foco do campo de bipe enquanto ele estiver focado
 $app.addEventListener('mousedown', e => {
   const bipe = document.getElementById('f-bipe');
   if (bipe && document.activeElement === bipe && e.target !== bipe) {
@@ -1414,6 +1528,8 @@ $app.addEventListener('change', async e => {
     const file = e.target.files[0];
     if (!file) return;
 
+    // Captura o timestamp exato do retorno da câmera (antes da compressão e antes do clique de confirmação)
+    const tsCapturaMs = Date.now();
     const perfil = PERFIS_FOTO[S.tela] || PERFIS_FOTO['foto-produto'];
 
     S.aviso = 'Comprimindo imagem, aguarde...';
@@ -1421,11 +1537,15 @@ $app.addEventListener('change', async e => {
     try {
       const res = await comprimirImagem(file, perfil.max, perfil.q);
       S.fotoPreviewBase64 = res.dataUrl;
-      S.fotoPreviewMeta = `${res.largura}×${res.altura}px · ~${res.tamanhoKb} KB (${perfil.rotulo})`;
+      S.fotoPreviewKb = res.tamanhoKb;
+      S.fotoCapturaTs = tsCapturaMs;
+      S.fotoPreviewMeta = `${res.largura}×${res.altura}px · ~${res.tamanhoKb} KB · ${horaSeg(tsCapturaMs)}`;
       S.aviso = '';
     } catch (err) {
       S.aviso = 'Erro ao processar imagem. Tente novamente.';
       S.fotoPreviewBase64 = null;
+      S.fotoPreviewKb = 0;
+      S.fotoCapturaTs = 0;
       S.fotoPreviewMeta = '';
     }
     render();
@@ -1489,9 +1609,11 @@ function lerBipe(raw, fonte) {
     S.rascunho.doca = texto.slice(5);
     S.ativo = true;
     S.inicio = instanteBipeMs;
+    S.viagens = 0;
+    S.ultimoFiltroEventId = '';
     gravar(
       'DOCA_INICIO',
-      `${docaNome(S.rascunho.doca)} · pedido ${S.rascunho.num} · ${S.rascunho.cat} · ${textoEquipe(S.rascunho)}`,
+      `doca=${S.rascunho.doca};equipe=${S.rascunho.pessoas}`,
       'Iniciou pedido na Doca',
       fonte,
       instanteBipeMs
@@ -1506,7 +1628,6 @@ function lerBipe(raw, fonte) {
       render();
       return;
     }
-    // Guarda o horário exato em que o operador chegou e bipou a câmara (antes da foto)
     S.camaraLida = texto.slice(8);
     S.camaraBipeTs = instanteBipeMs;
     S.camaraFonte = fonte;
@@ -1521,13 +1642,20 @@ function lerBipe(raw, fonte) {
     return;
   }
 
-  const esperado = (alvo.tipo === 'DOCA' ? 'DOCA:' : 'ENTREGA:') + alvo.valor;
-  const bate = texto === esperado;
-  const lugarLido = docaNome(texto.slice(5));
+  const codigoLido = alvo.tipo === 'DOCA' ? texto.slice(5) : texto.slice(8);
+  const bate = codigoLido === alvo.valor;
+  const lugarLegivel = alvo.tipo === 'DOCA' ? docaNome(codigoLido) : pontoObj(codigoLido).nome;
 
-  enfileirarEvento('LOCAL_CONFIRMADO', `${lugarLido}`, fonte, alvo.eventId || '', instanteBipeMs);
+  enfileirarEvento(
+    'LOCAL_CONFIRMADO',
+    `tipo=${alvo.tipo};lido=${codigoLido};esperado=${alvo.valor};divergente=${bate ? 'nao' : 'sim'}`,
+    fonte,
+    alvo.eventId || '',
+    instanteBipeMs
+  );
+
   S.okDivergente = !bate;
-  S.okTexto = bate ? 'Confirmado!' : `Registrado ${lugarLido}, diferente do esperado.`;
+  S.okTexto = bate ? 'Confirmado!' : `Registrado ${lugarLegivel}, diferente do esperado.`;
   S.tela = 'confirmado';
   salvarEstadoLocal();
   render();
@@ -1567,13 +1695,15 @@ $app.addEventListener('click', e => {
         S.aviso = 'Digite seu código para entrar.';
         return render();
       }
-      gravar('SESSAO_INICIO', S.op, 'Início do turno', 'toque', agoraMs);
+      gravar('SESSAO_INICIO', `operador=${limparValorKv(S.op)}`, 'Início do turno', 'toque', agoraMs);
       S.pilha = [];
       return ir('inicio');
 
     case 'novo':
       S.toast = null;
       S.equipeOrigem = 'novo';
+      S.viagens = 0;
+      S.ultimoFiltroEventId = '';
       S.rascunho = novoRascunho();
       S.rascunho.pessoas = p.pessoas;
       S.rascunho.apoios = [...p.apoios];
@@ -1605,7 +1735,7 @@ $app.addEventListener('click', e => {
       if (extra === 0) {
         if (S.equipeOrigem === 'menu') {
           if (S.ativo) {
-            gravar('PESSOAS', 'Só eu', 'Mudou equipe', 'toque', agoraMs);
+            gravar('PESSOAS', 'equipe=1', 'Mudou equipe', 'toque', agoraMs);
             return ir('pedido');
           }
           return ir('inicio');
@@ -1628,7 +1758,7 @@ $app.addEventListener('click', e => {
       }
       if (S.equipeOrigem === 'menu') {
         if (S.ativo) {
-          gravar('PESSOAS', textoEquipe(p), 'Mudou equipe', 'toque', agoraMs);
+          gravar('PESSOAS', `equipe=${p.pessoas};apoios=${p.apoios.join(',')}`, 'Mudou equipe', 'toque', agoraMs);
           return ir('pedido');
         }
         return ir('inicio');
@@ -1640,49 +1770,64 @@ $app.addEventListener('click', e => {
       S.bipeAlvo = { tipo: 'DOCA', modo: 'inicio-pedido', valor: null };
       return ir('bipe');
 
-    case 'pre-filtro-ok':
-      gravar('FILTRO_FIM', '', 'Pré-filtro', 'toque', agoraMs);
+    case 'pre-filtro-ok': {
+      const durFiltroS = S.inicio ? Math.max(0, Math.round((agoraMs - S.inicio) / 1000)) : 0;
+      const evFiltro = gravar('FILTRO_FIM', `doca=${p.doca};duracao_s=${durFiltroS}`, 'Pré-filtro', 'toque', agoraMs);
+      S.ultimoFiltroEventId = evFiltro.event_id;
+      salvarEstadoLocal();
       return ir('foto-produto');
+    }
 
     case 'foto-descartar':
       S.fotoPreviewBase64 = null;
+      S.fotoPreviewKb = 0;
+      S.fotoCapturaTs = 0;
       S.fotoPreviewMeta = '';
       return render();
 
     case 'foto-produto-salvar':
-      enfileirarEvento('FOTO_PRODUTO_OK', S.fotoPreviewBase64, 'camera', '', agoraMs);
-      S.fotoPreviewBase64 = null;
-      S.fotoPreviewMeta = '';
+      enfileirarFotoSeparada('FOTO_PRODUTO_OK', 'PRODUTO', S.ultimoFiltroEventId, S.fotoCapturaTs, agoraMs);
       return ir('foto-avaria');
 
     case 'foto-avaria-salvar':
-      enfileirarEvento('FOTO_AVARIA', S.fotoPreviewBase64, 'camera', '', agoraMs);
-      S.fotoPreviewBase64 = null;
-      S.fotoPreviewMeta = '';
+      enfileirarFotoSeparada('FOTO_AVARIA', 'AVARIA', S.ultimoFiltroEventId, S.fotoCapturaTs, agoraMs);
       return ir('pedido');
 
     case 'foto-avaria-pular':
-      enfileirarEvento('SEM_AVARIA', 'Nenhuma avaria', 'toque', '', agoraMs);
+      enfileirarEvento('SEM_AVARIA', 'avaria=nao', 'toque', S.ultimoFiltroEventId, agoraMs);
       return ir('pedido');
 
     case 'foto-camara-salvar': {
       const tsChegada = S.camaraBipeTs || agoraMs;
       const fonteChegada = S.camaraFonte || 'bipe';
+      const numViagem = (S.viagens || 0) + 1;
       const evChegada = gravar(
         'CAMARA_CHEGADA',
-        pontoObj(S.camaraLida).nome,
+        `ponto=${S.camaraLida};viagem=${numViagem}`,
         `Chegou em ${pontoObj(S.camaraLida).nome}`,
         fonteChegada,
         tsChegada
       );
-      enfileirarEvento('LOCAL_CONFIRMADO', `${pontoObj(S.camaraLida).nome}`, fonteChegada, evChegada.event_id, tsChegada);
-      enfileirarEvento('FOTO_CAMARA', S.fotoPreviewBase64, 'camera', evChegada.event_id, agoraMs);
+      S.viagens = numViagem;
+      enfileirarEvento(
+        'LOCAL_CONFIRMADO',
+        `tipo=ENTREGA;lido=${S.camaraLida};esperado=${S.camaraLida};divergente=nao`,
+        fonteChegada,
+        evChegada.event_id,
+        tsChegada
+      );
+      enfileirarFotoSeparada(
+        'FOTO_CAMARA',
+        'CAMARA',
+        evChegada.event_id,
+        S.fotoCapturaTs,
+        agoraMs,
+        `;ponto=${S.camaraLida};viagem=${numViagem}`
+      );
       S.local = S.camaraLida;
       S.localDesde = tsChegada;
       S.camaraLida = null;
       S.camaraBipeTs = null;
-      S.fotoPreviewBase64 = null;
-      S.fotoPreviewMeta = '';
       return ir('pedido');
     }
 
@@ -1713,7 +1858,7 @@ $app.addEventListener('click', e => {
     case 'voltei': {
       const evVolta = gravar(
         'VOLTA_DOCA',
-        `${pontoObj(S.local).nome} → ${docaNome(p.doca)}`,
+        `de=${S.local};para=${p.doca};viagem=${S.viagens || 1}`,
         'Voltou à doca',
         'toque',
         agoraMs
@@ -1723,12 +1868,20 @@ $app.addEventListener('click', e => {
       return ir('bipe');
     }
 
-    case 'ultimo-sim':
-      gravar('PEDIDO_ENTREGUE', `Pedido ${p.num} · ${docaNome(p.doca)}`, 'Finalizou pedido', 'toque', agoraMs);
+    case 'ultimo-sim': {
+      const durTotalS = S.inicio ? Math.max(0, Math.round((agoraMs - S.inicio) / 1000)) : 0;
+      gravar(
+        'PEDIDO_ENTREGUE',
+        `doca=${p.doca};viagens=${S.viagens || 0};duracao_s=${durTotalS}`,
+        'Finalizou pedido',
+        'toque',
+        agoraMs
+      );
       S.toast = `Pedido ${p.num} encerrado`;
       S.ativo = false;
       S.local = null;
       return ir('inicio');
+    }
 
     case 'desfazer':
       S.confirmaDesfazer = true;
@@ -1744,6 +1897,8 @@ $app.addEventListener('click', e => {
       S.op = '';
       S.ativo = false;
       S.local = null;
+      S.viagens = 0;
+      S.ultimoFiltroEventId = '';
       S.pilha = [];
       S.rascunho = novoRascunho();
       salvarEstadoLocal();
