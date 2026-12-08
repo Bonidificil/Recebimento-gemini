@@ -48,32 +48,42 @@
   header {
     background: var(--sh-escuro);
     color: var(--sh-branco);
-    padding: 12px 14px;
+    padding: 10px 14px;
     display: flex;
     align-items: center;
     gap: 10px;
-    min-height: 76px;
+    min-height: 68px;
   }
 
   header .ctx {
     flex: 1;
+    min-width: 0;
     font-weight: 800;
-    font-size: 20px;
+    font-size: 19px;
     line-height: 1.2;
     user-select: none;
     cursor: pointer;
   }
-  header .ctx small { display: block; font-weight: 500; font-size: 16px; color: #9CA3AF; margin-top: 2px; }
-  header .timer { font-variant-numeric: tabular-nums; font-size: 21px; font-weight: 800; padding-right: 4px; }
+  header .ctx small {
+    display: block;
+    font-weight: 500;
+    font-size: 15px;
+    color: #9CA3AF;
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  header .timer { font-variant-numeric: tabular-nums; font-size: 20px; font-weight: 800; padding-right: 2px; }
 
   header .menu {
     background: var(--sh-escuro-hover);
     border: 2px solid #4B5563;
     color: var(--sh-branco);
     border-radius: 12px;
-    min-width: 58px;
-    min-height: 58px;
-    font-size: 26px;
+    min-width: 52px;
+    min-height: 52px;
+    font-size: 24px;
     font-weight: 800;
     cursor: pointer;
   }
@@ -85,15 +95,14 @@
     color: #854D0E;
     border: 1.5px solid #FDE047;
     border-radius: 9999px;
-    padding: 4px 10px;
+    padding: 4px 9px;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     font-size: 12px;
     font-weight: 800;
-    letter-spacing: 0.3px;
+    letter-spacing: 0.2px;
     white-space: nowrap;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
   }
 
   .pill-offline .dot {
@@ -129,23 +138,23 @@
     letter-spacing: 0.4px;
   }
 
-  main { flex: 1; padding: 18px 16px; display: flex; flex-direction: column; gap: 16px; }
+  main { flex: 1; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
 
-  .passo { color: var(--texto-sec); font-size: 16px; font-weight: 700; margin: 0; text-transform: uppercase; letter-spacing: 0.5px; }
-  h1 { font-size: 26px; line-height: 1.25; margin: 0; color: var(--texto); }
-  h2 { font-size: 22px; line-height: 1.2; margin: 0; color: var(--texto); }
-  .sub { margin: 0; color: var(--texto-sec); font-size: 18px; font-weight: 500; }
+  .passo { color: var(--texto-sec); font-size: 15px; font-weight: 700; margin: 0; text-transform: uppercase; letter-spacing: 0.5px; }
+  h1 { font-size: 25px; line-height: 1.25; margin: 0; color: var(--texto); }
+  h2 { font-size: 21px; line-height: 1.2; margin: 0; color: var(--texto); }
+  .sub { margin: 0; color: var(--texto-sec); font-size: 17px; font-weight: 500; }
 
   .opcoes, .menu-lista { display: grid; gap: 12px; }
   .grade-tags { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
-  button { font: inherit; cursor: pointer; min-height: 66px; touch-action: manipulation; }
+  button { font: inherit; cursor: pointer; min-height: 62px; touch-action: manipulation; }
   button:focus-visible, input:focus-visible { outline: 4px solid var(--sh-verde); outline-offset: 2px; }
   button:active:not(:disabled) { transform: scale(0.98); }
   button:disabled { opacity: 0.5; cursor: not-allowed; }
 
   .opt {
-    min-height: 76px;
+    min-height: 74px;
     border: 2px solid var(--borda);
     border-radius: 14px;
     background: var(--sh-branco);
@@ -159,7 +168,7 @@
 
   .btn {
     width: 100%;
-    min-height: 66px;
+    min-height: 62px;
     border: 0;
     border-radius: 14px;
     background: var(--sh-verde);
@@ -169,9 +178,9 @@
     padding: 10px 14px;
   }
 
-  .btn.grande { min-height: 104px; font-size: 25px; }
-  .btn.sec { background: var(--sh-branco); color: var(--sh-escuro); border: 2px solid var(--borda); min-height: 66px; font-size: 20px; font-weight: 700; }
-  .btn.fim { background: var(--sh-escuro); color: var(--sh-branco); }
+  .btn.grande { min-height: 96px; font-size: 24px; }
+  .btn.sec { background: var(--sh-branco); color: var(--sh-escuro); border: 2px solid var(--borda); min-height: 60px; font-size: 19px; font-weight: 700; }
+  .btn.fim { background: var(--sh-escuro); color: var(--sh-branco); min-height: 60px; font-size: 20px; }
   .btn.tag-item { min-height: 64px; font-size: 17px; padding: 8px 10px; }
 
   .grupo-campo { display: grid; gap: 8px; }
@@ -179,7 +188,7 @@
 
   input.campo {
     width: 100%;
-    min-height: 66px;
+    min-height: 64px;
     font-size: 24px;
     font-weight: 700;
     padding: 10px 16px;
@@ -190,6 +199,42 @@
   }
 
   input.campo::placeholder, .bipe input::placeholder { color: #9CA3AF; font-weight: 500; }
+
+  /* Faixa informativa compacta e verde (não parece botão) */
+  .status-info {
+    background: #DCFCE7;
+    color: #064E3B;
+    border-left: 5px solid var(--sh-verde-escuro);
+    border-radius: 8px;
+    padding: 9px 12px;
+    display: grid;
+    gap: 2px;
+  }
+  .status-info .status-topo {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    color: #047857;
+  }
+  .status-info .status-principal {
+    font-size: 17px;
+    font-weight: 800;
+    color: #064E3B;
+    line-height: 1.25;
+  }
+  .status-info .status-nota {
+    font-size: 14px;
+    font-weight: 700;
+    color: #065F46;
+    padding-top: 3px;
+    margin-top: 2px;
+    border-top: 1px solid rgba(5, 150, 105, 0.2);
+  }
 
   .cartao {
     background: var(--sh-branco);
@@ -227,7 +272,7 @@
     color: var(--sh-escuro);
     font-size: 17px;
     font-weight: 800;
-    min-height: 54px;
+    min-height: 52px;
     min-width: 80px;
     padding: 0 14px;
   }
@@ -242,7 +287,7 @@
     gap: 14px;
   }
   .bipe input {
-    width: 100%; min-height: 66px; font-size: 21px; font-weight: 700; text-align: center;
+    width: 100%; min-height: 64px; font-size: 21px; font-weight: 700; text-align: center;
     border: 2px solid var(--sh-verde); border-radius: 12px; color: var(--texto);
   }
 
@@ -298,8 +343,8 @@
     color: #065F46;
     border: 2px solid #10B981;
     border-radius: 12px;
-    padding: 12px 14px;
-    font-size: 17px;
+    padding: 10px 12px;
+    font-size: 16px;
     font-weight: 700;
   }
 
@@ -341,28 +386,27 @@
   }
   .toast button {
     background: var(--sh-branco); color: var(--sh-escuro); border: 0; border-radius: 10px;
-    min-height: 54px; padding: 0 14px; font-size: 17px; font-weight: 800;
+    min-height: 50px; padding: 0 14px; font-size: 17px; font-weight: 800;
   }
 
   footer {
-    padding: 12px 16px 16px;
-    display: grid; gap: 12px;
-    border-top: 1px solid var(--borda);
-    background: var(--sh-branco);
+    padding: 10px 16px 12px;
+    display: grid; gap: 10px;
+    background: transparent;
   }
-  footer .duas { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  footer .duas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
   .confirma {
-    background: var(--sh-fundo);
+    background: var(--sh-branco);
     border: 2px solid var(--borda);
     border-radius: 14px;
-    padding: 14px;
-    display: grid; gap: 14px;
-    font-size: 19px; font-weight: 800; color: var(--texto);
+    padding: 12px;
+    display: grid; gap: 12px;
+    font-size: 18px; font-weight: 800; color: var(--texto);
   }
 
   .grava {
-    font-size: 14px; color: #4B5563; background: #E5E7EB; padding: 8px 12px;
+    font-size: 13px; color: #4B5563; background: #E5E7EB; padding: 7px 12px;
     font-family: ui-monospace, Consolas, monospace; word-break: break-word;
     border-top: 1px solid #D1D5DB;
   }
@@ -379,7 +423,7 @@
   #app.tema-escuro .bipe { background: #1F2937; border-color: #00E682; }
   #app.tema-escuro .bipe input { background: #111827; color: #F9FAFB; border-color: #00E682; }
   #app.tema-escuro input.campo { background: #1F2937; color: #F9FAFB; border-color: #374151; }
-  #app.tema-escuro footer { background: #1F2937; border-top-color: #374151; }
+  #app.tema-escuro footer { background: #1F2937; border-top: 1px solid #374151; }
   #app.tema-escuro .btn.sec { background: #1F2937; color: #F9FAFB; border-color: #4B5563; }
   #app.tema-escuro .confirma { background: #111827; border-color: #4B5563; }
   #app.tema-escuro .grava { background: #1F2937; color: #D1D5DB; border-top-color: #374151; }
@@ -440,7 +484,7 @@ const ETIQUETAS_OFICIAIS = [
 ];
 
 const ACOES_COM_TRAVA_DUPLO_TOQUE = new Set([
-  'entrar', 'pre-filtro-iniciar', 'pre-filtro-ok', 'pre-filtro-pular',
+  'entrar', 'pre-filtro-iniciar', 'pre-filtro-ok', 'novo-filtro',
   'foto-produto-salvar', 'foto-avaria-salvar', 'foto-avaria-pular',
   'foto-camara-salvar', 'voltei', 'ultimo-sim'
 ]);
@@ -1193,6 +1237,17 @@ function sincronizarFotos() {
   }
 }
 
+function htmlPillCabeçalho() {
+  const semRede = typeof navigator !== 'undefined' && navigator.onLine === false;
+  if (S.tela === 'entrar' || S.tela === 'bipe' || S.tela === 'digitar' || S.tela === 'confirmado') {
+    return `<div class="pill-offline"><span class="dot"></span>${semRede ? 'Sem rede' : 'Fila offline ativa'}</div>`;
+  }
+  if (semRede) {
+    return `<div class="pill-offline"><span class="dot"></span>Sem rede</div>`;
+  }
+  return '';
+}
+
 function htmlIndicadorSync() {
   if (erroArmazenamento) return `<span class="sync-err">● Armazenamento cheio</span>`;
   const probs = diagnosticarConfig();
@@ -1226,6 +1281,8 @@ function htmlIndicadorSync() {
 function atualizarIndicadorSync() {
   const el = $app.querySelector('[data-sync-status]');
   if (el) el.innerHTML = htmlIndicadorSync();
+  const pillSlot = $app.querySelector('[data-pill-slot]');
+  if (pillSlot) pillSlot.innerHTML = htmlPillCabeçalho();
 }
 
 // ==================== LEITURA E GRAVAÇÃO WEB NFC ====================
@@ -1516,6 +1573,9 @@ function restaurarEstadoLocal() {
     if ((S.tela === 'confirmar-camara' || S.tela === 'foto-camara') && !S.camaraLida) {
       S.tela = S.ativo ? 'pedido' : 'inicio';
     }
+    if (S.tela === 'pre-filtro' && !S.filtroAtivo && S.filtroSeq > 0) {
+      S.tela = 'pedido';
+    }
   } catch (err) {
     Object.assign(S, estadoPadrao());
   }
@@ -1683,8 +1743,6 @@ window.addEventListener('popstate', () => {
       ir('bipe');
     } else if (S.tela === 'ultimo-confirmar') {
       ir('pedido');
-    } else if (S.tela === 'pre-filtro' && !S.filtroAtivo && S.filtroSeq > 0) {
-      ir('pedido');
     } else if (S.tela === 'bipe' && S.bipeAlvo) {
       if (S.bipeAlvo.modo === 'inicio-pedido') ir('resumo');
       else if (S.bipeAlvo.modo === 'blind-entrega') ir('pedido');
@@ -1707,12 +1765,12 @@ window.addEventListener('popstate', () => {
 });
 
 function cabecalho() {
-  const pillOffline = `<div class="pill-offline"><span class="dot"></span>Fila offline ativa</div>`;
+  const pillHtml = `<span data-pill-slot>${htmlPillCabeçalho()}</span>`;
   if (S.tela === 'bipe' || S.tela === 'digitar' || S.tela === 'confirmado') {
-    return `<header><div class="ctx" data-act="toque-titulo">Recebimento Fresh</div>${pillOffline}</header>`;
+    return `<header><div class="ctx" data-act="toque-titulo">Recebimento Fresh</div>${pillHtml}</header>`;
   }
   if (S.tela === 'entrar') {
-    return `<header><div class="ctx" data-act="toque-titulo">Recebimento Fresh<small>Entrar no turno</small></div>${pillOffline}</header>`;
+    return `<header><div class="ctx" data-act="toque-titulo">Recebimento Fresh<small>Entrar no turno</small></div>${pillHtml}</header>`;
   }
 
   const p = S.rascunho;
@@ -1720,7 +1778,7 @@ function cabecalho() {
     ? `Pedido ${esc(p.num)} · ${docaNome(p.doca)}<small>${esc(S.op)}${esc(resumoEquipeCurto(p))}${p.cat ? ' · ' + esc(p.cat) : ''}</small>`
     : `Operador ${esc(S.op)}<small>Sem pedido aberto</small>`;
   const timer = S.ativo ? `<div class="timer" data-timer="pedido">${dur(Date.now() - S.inicio)}</div>` : '';
-  return `<header><div class="ctx" data-act="toque-titulo">${ctx}</div>${pillOffline}${timer}<button class="menu" data-act="menu" aria-label="Menu">≡</button></header>`;
+  return `<header><div class="ctx" data-act="toque-titulo">${ctx}</div>${pillHtml}${timer}<button class="menu" data-act="menu" aria-label="Menu">≡</button></header>`;
 }
 
 function rodape(html) {
@@ -1752,7 +1810,7 @@ function renderFotoScreen(titulo, sub, actionSalvar, actionPularTexto, actionPul
   return `<main>
     <h1>${titulo}</h1>
     <p class="sub">${sub}</p>
-    <div style="position:relative; width:100%; min-height:140px; margin-top:10px;">
+    <div style="position:relative; width:100%; min-height:140px; margin-top:6px;">
       <input type="file" class="input-foto" accept="image/*" capture="environment" style="position:absolute; inset:0; width:100%; height:100%; opacity:0; z-index:10; cursor:pointer;">
       <div class="btn sec" style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:140px; pointer-events:none; border:4px dashed var(--borda);">
         <span style="font-size:36px; margin-bottom:5px;">📷</span>Tocar para abrir Câmera
@@ -1920,7 +1978,7 @@ const T = {
       return `<main>
         <p class="passo">Pré-filtro · Lote #${rodada}</p>
         <h1>Inspeção em andamento</h1>
-        <div class="cartao local" style="text-align:center; padding:26px 14px;">
+        <div class="cartao local" style="text-align:center; padding:24px 14px;">
           <span>Tempo de pré-filtro</span>
           <div class="timer-destaque" data-timer="filtro">${dur(Date.now() - S.filtroInicioMs)}</div>
           <span style="font-size:16px; color:var(--texto-sec);">Separe itens aceitos e avarias antes das fotos.</span>
@@ -1929,13 +1987,11 @@ const T = {
       </main>${rodapeDesfazer()}`;
     }
 
-    const textoPular = S.filtroSeq > 0 ? '← Voltar ao pedido' : 'Pular pré-filtro (ir p/ pallet)';
     return `<main>
-      <p class="passo">Pré-filtro · Lote #${rodada}</p>
-      <h1>Iniciar pré-filtro?</h1>
-      <p class="sub">Toque ao começar a separar e inspecionar o lote na doca.</p>
+      <p class="passo">Pré-filtro obrigatório · Lote #${rodada}</p>
+      <h1>Inicie o pré-filtro</h1>
+      <p class="sub">Toque ao começar a separar e inspecionar o lote na ${docaNome(S.rascunho.doca)}.</p>
       <button class="btn grande" data-act="pre-filtro-iniciar">▶ Iniciar pré-filtro</button>
-      <button class="btn sec" data-act="pre-filtro-pular">${textoPular}</button>
     </main>${rodapeDesfazer()}`;
   },
 
@@ -1965,15 +2021,17 @@ const T = {
 
   pedido: () => {
     const mostrarFeedback = S.feedbackTrecho && Date.now() < S.feedbackExpiraMs;
-    const bannerFeedback = mostrarFeedback ? `<div class="aviso-ok">${esc(S.feedbackTrecho)}</div>` : '';
+    const notaFeedback = mostrarFeedback ? `<div class="status-nota">${esc(S.feedbackTrecho)}</div>` : '';
 
     if (S.local) {
       return `<main>
-        ${bannerFeedback}
-        <div class="cartao local">
-          <span>Você está em</span>
-          <span class="grande">${esc(pontoObj(S.local).nome)}</span>
-          <span>desde ${horaMin(S.localDesde)} · Pallet #${S.viagens || 1}</span>
+        <div class="status-info">
+          <div class="status-topo">
+            <span>● Ponto de entrega</span>
+            <span>Pallet #${S.viagens || 1} · desde ${horaMin(S.localDesde)}</span>
+          </div>
+          <div class="status-principal">${esc(pontoObj(S.local).nome)}</div>
+          ${notaFeedback}
         </div>
         <button class="btn grande" data-act="voltei">↩ Voltei à doca</button>
         <button class="btn sec" data-act="levei-pallet">Cheguei em outro lugar</button>
@@ -1981,27 +2039,31 @@ const T = {
     }
 
     const proxLote = (S.filtroSeq || 0) + 1;
-    const rotuloFiltro = S.filtroSeq > 0
-      ? `🔍 Novo pré-filtro (Lote #${proxLote})`
-      : `🔍 Fazer pré-filtro`;
+    const resumoContadores = `${S.filtroSeq || 1} filtro(s) · ${S.viagens || 0} pallet(s)`;
 
     return `<main>
-      ${bannerFeedback}
-      <div class="cartao">
-        <span>Na ${docaNome(S.rascunho.doca)}${S.viagens ? ' · ' + S.viagens + ' pallet(s) entregue(s)' : ''}</span>
-        <span class="grande">Pronto para sair com o pallet</span>
+      <div class="status-info">
+        <div class="status-topo">
+          <span>● Na ${esc(docaNome(S.rascunho.doca))}</span>
+          <span>${esc(resumoContadores)}</span>
+        </div>
+        <div class="status-principal">Pronto para sair com o pallet</div>
+        ${notaFeedback}
       </div>
-      <button class="btn grande" data-act="levei-pallet">🡒 Levei pallet</button>
-      <button class="btn sec" data-act="novo-filtro">${rotuloFiltro}</button>
+      <button class="btn grande" data-act="levei-pallet">→ Levei pallet</button>
+      <button class="btn sec" data-act="novo-filtro">+ Novo pré-filtro (Lote #${proxLote})</button>
       <button class="btn fim" data-act="ir" data-v="ultimo-confirmar">Finalizar pedido</button>
     </main>${rodapeDesfazer()}`;
   },
 
   'ultimo-confirmar': () => `<main>
       <h1>Finalizar pedido?</h1>
-      <div class="cartao">
-        <span>Pedido ${esc(S.rascunho.num)} · ${docaNome(S.rascunho.doca)} · ${S.viagens || 0} pallet(s)</span>
-        <span class="grande">O pedido será encerrado.</span>
+      <div class="status-info">
+        <div class="status-topo">
+          <span>Pedido ${esc(S.rascunho.num)} · ${esc(docaNome(S.rascunho.doca))}</span>
+          <span>${S.viagens || 0} pallet(s)</span>
+        </div>
+        <div class="status-principal">Confirme o encerramento deste pedido</div>
       </div>
       <button class="btn" data-act="ultimo-sim">✓ Sim, finalizar</button>
       <button class="btn sec" data-act="ir" data-v="pedido">Não, voltar ao pedido</button>
@@ -2009,10 +2071,12 @@ const T = {
 
   menu: () => `<main>
       <h1>Menu</h1>
-      <div class="cartao">
-        <span>Aparelho: <b>${esc(obterAparelhoId())}</b></span>
-        <span>Web NFC: <b>${TEM_WEB_NFC && CONTEXTO_SEGURO ? 'Disponível' : 'Indisponível aqui'}</b></span>
-        <span>Pulsos na fila: <b>${qtdPendentesEv}</b> · Fotos na fila: <b>${qtdPendentesFoto}</b></span>
+      <div class="status-info">
+        <div class="status-topo">
+          <span>Aparelho ${esc(obterAparelhoId())}</span>
+          <span>NFC: ${TEM_WEB_NFC && CONTEXTO_SEGURO ? 'Ativo' : 'Off'}</span>
+        </div>
+        <div class="status-principal">Fila: ${qtdPendentesEv} pulso(s) · ${qtdPendentesFoto} foto(s)</div>
       </div>
       <div class="menu-lista">
         <button class="btn sec" data-act="forcar-sync">↻ Forçar sincronização agora</button>
@@ -2029,10 +2093,11 @@ const T = {
     return `<main>
       <h1>Tags NFC</h1>
       <p class="sub">Grave etiquetas novas ou confira o código sem gerar eventos na planilha.</p>
-      <div class="cartao">
-        <span>Status NFC: <b>${esc(statusHw)}</b></span>
-        ${S.nfcGravandoCodigo ? `<span style="color:var(--sh-verde-escuro); font-weight:800;">Encoste a tag virgem para gravar: ${esc(S.nfcGravandoCodigo)}...</span>` : ''}
-        ${nfcEstado === 'lendo' ? `<span style="color:var(--sh-verde-escuro); font-weight:800;">Aguardando aproximação de tag para leitura...</span>` : ''}
+      <div class="status-info">
+        <div class="status-topo"><span>Status NFC</span></div>
+        <div class="status-principal">${esc(statusHw)}</div>
+        ${S.nfcGravandoCodigo ? `<div class="status-nota">Encoste a tag virgem para gravar: ${esc(S.nfcGravandoCodigo)}...</div>` : ''}
+        ${nfcEstado === 'lendo' ? `<div class="status-nota">Aguardando aproximação de tag para leitura...</div>` : ''}
       </div>
       ${S.nfcTesteResultado ? `<div class="aviso-ok">${esc(S.nfcTesteResultado)}</div>` : ''}
       ${S.aviso ? `<div class="aviso">${esc(S.aviso)}</div>` : ''}
@@ -2055,10 +2120,12 @@ const T = {
 
     return `<main>
       <h1>Diagnóstico (oculto)</h1>
-      <div class="cartao">
-        <span>Aparelho: <b>${esc(obterAparelhoId())}</b></span>
-        <span>HTTPS / Web NFC: <b>${CONTEXTO_SEGURO ? 'Sim' : 'Não'} / ${TEM_WEB_NFC ? 'Sim' : 'Não'}</b></span>
-        <span>Fila IndexedDB: <b>${qtdPendentesEv} pulso(s) · ${qtdPendentesFoto} foto(s) · ${qtdErrosPermanentes} erro(s)</b></span>
+      <div class="status-info">
+        <div class="status-topo">
+          <span>${esc(obterAparelhoId())}</span>
+          <span>HTTPS: ${CONTEXTO_SEGURO ? 'Sim' : 'Não'} · NFC: ${TEM_WEB_NFC ? 'Sim' : 'Não'}</span>
+        </div>
+        <div class="status-principal">${qtdPendentesEv} pulso(s) · ${qtdPendentesFoto} foto(s) · ${qtdErrosPermanentes} erro(s)</div>
       </div>
       <button class="btn ${simLigado ? 'fim' : 'sec'}" data-act="toggle-simular">
         ${simLigado ? 'Desligar botão "Simular leitura"' : 'Ligar botão "Simular leitura" (teste)'}
@@ -2506,15 +2573,23 @@ $app.addEventListener('click', e => {
       S.bipeAlvo = { tipo: 'DOCA', modo: 'inicio-pedido', valor: null };
       return ir('bipe');
 
-    case 'novo-filtro':
-      S.filtroAtivo = false;
-      S.filtroInicioMs = 0;
-      S.filtroInicioEventId = '';
+    case 'novo-filtro': {
+      const proxSeq = (S.filtroSeq || 0) + 1;
+      const estadoAntes = { ...S, tela: 'pedido', filtroAtivo: false, filtroInicioMs: 0, filtroInicioEventId: '' };
+      const evIni = gravar(
+        'FILTRO_INICIO',
+        `doca=${p.doca};seq=${proxSeq}`,
+        `Iniciou pré-filtro #${proxSeq}`,
+        'toque',
+        agoraMs,
+        '',
+        estadoAntes
+      );
+      S.filtroAtivo = true;
+      S.filtroInicioMs = agoraMs;
+      S.filtroInicioEventId = evIni.event_id;
       return ir('pre-filtro');
-
-    case 'pre-filtro-pular':
-      S.ultimoMarcoDocaMs = agoraMs;
-      return ir('pedido');
+    }
 
     case 'pre-filtro-iniciar': {
       const proxSeq = (S.filtroSeq || 0) + 1;
